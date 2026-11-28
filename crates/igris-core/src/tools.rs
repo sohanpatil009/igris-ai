@@ -194,13 +194,13 @@ fn mcp_tool_hint(server: &str, name: &str) -> &'static str {
     }
 }
 
-/// Best-effort cleanup of Chrome's startup about:blank tab. browser-rs
-/// launches its own ephemeral Chrome, which starts with about:blank; that
-/// tab is not exposed as an MCP page, so close it with OS-level keys after
-/// focusing the window. Any failure is ignored — playback already succeeded.
-fn close_chrome_blank_tab() {
+/// Remove Chrome's startup about:blank tabs with the precise UIA Close
+/// button on each tab (no focus stealing, no keyboard/tab-order guessing).
+/// browser-rs uses an ephemeral Chrome that can restore several blank tabs
+/// after an unclean shutdown, so repeat until none remain.
+fn close_chrome_blank_tab(window_query: &str) {
     let found = match crate::mcp::call_tool(
-        "sys-mcp", "window_find", json!({"query": "YouTube"}),
+        "sys-mcp", "window_find", json!({"query": window_query}),
     ) {
         Ok(v) => v,
         Err(_) => return,
@@ -210,13 +210,41 @@ fn close_chrome_blank_tab() {
         Err(_) => return,
     };
     let Some(id) = windows[0]["id"].as_u64() else { return };
-    if crate::mcp::call_tool("sys-mcp", "window_focus", json!({"window_id": id})).is_err() {
-        return;
+    for _ in 0..4 {
+        let text = match crate::mcp::call_tool(
+            "sys-mcp", "accessibility_find",
+            json!({"query": "about:blank", "window_id": id}),
+        ) {
+            Ok(v) => v,
+            Err(_) => return,
+        };
+        let Some(pos) = text.find('[') else { return };
+        let tabs: Value = match serde_json::from_str(&text[pos..]) {
+            Ok(v) => v,
+            Err(_) => return,
+        };
+        let mut closed = false;
+        if let Some(list) = tabs.as_array() {
+            for tab in list {
+                let name = tab["name"].as_str().unwrap_or("");
+                if !name.contains("about:blank") { continue }
+                if let Some(children) = tab["children"].as_array() {
+                    if let Some(btn) = children.iter().find(|c| c["name"].as_str() == Some("Close")) {
+                        let btn_id = btn["id"].as_str().unwrap_or("");
+                        if crate::mcp::call_tool(
+                            "sys-mcp", "accessibility_action",
+                            json!({"action": "invoke", "element_id": btn_id}),
+                        ).is_ok() {
+                            closed = true;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        if !closed { return }
+        std::thread::sleep(std::time::Duration::from_millis(120));
     }
-    std::thread::sleep(std::time::Duration::from_millis(250));
-    let _ = crate::mcp::call_tool("sys-mcp", "keyboard_press", json!({"key": "ctrl+1"}));
-    std::thread::sleep(std::time::Duration::from_millis(150));
-    let _ = crate::mcp::call_tool("sys-mcp", "keyboard_press", json!({"key": "ctrl+w"}));
 }
 
 /// Register tools discovered from the MCP exes in `assets/mcp/`. Skipped in
@@ -279,6 +307,7 @@ fn register_mcp_tools(r: &mut Registry) {
         run: Arc::new(|args: &Value| {
             /* Reuse the search tab for the video so a play request leaves
              * ONE tab, not a DuckDuckGo tab plus a YouTube tab. */
+            let mut blank_closed = false;
             let (url, reuse_page): (String, Option<String>) = match args["url"].as_str() {
                 Some(u) if !u.is_empty() => (u.to_string(), None),
                 _ => {
@@ -304,6 +333,11 @@ fn register_mcp_tools(r: &mut Registry) {
                         .map(str::trim)
                         .ok_or_else(|| "no search page id".to_string())?
                         .to_string();
+                    /* Close Chrome's about:blank now, while the search page
+                     * is already the active tab — not after the whole
+                     * search + navigate + click chain finishes. */
+                    close_chrome_blank_tab("DuckDuckGo");
+                    blank_closed = true;
                     let text = crate::mcp::call_tool(
                         "browser-rs", "browser_get_visible_text",
                         json!({"page": sp, "maxLength": 20000}),
@@ -366,7 +400,9 @@ fn register_mcp_tools(r: &mut Registry) {
                     }
                 }
                 if played {
-                    close_chrome_blank_tab();
+                    if !blank_closed {
+                        close_chrome_blank_tab("YouTube");
+                    }
                     Ok(format!("Playing video at {url} (page {page}, clicked Play)."))
                 } else {
                     let mut summary: String = opened.chars().take(600).collect();

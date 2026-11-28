@@ -2200,3 +2200,12 @@ best-effort cleanup after the Play click: `sys-mcp window_find(query='YouTube')`
 verification afterwards shows a single tab "Rehbara - YouTube" with the video
 playing (0:02/0:20). Note browser-rs launches a fresh ephemeral Chrome, so
 this does not touch the user's own Chrome tabs.
+
+Follow-up: the first implementation closed the blank tab only after Play, so
+it lingered ~6-7 s after the window appeared. It now runs immediately after
+the first page opens. Chrome can also restore several blank tabs after an
+unclean shutdown, so position-based Ctrl+1/Ctrl+W was replaced with UIA:
+`accessibility_find(query='about:blank', window_id)` → invoke each tab's own
+`Close` button, looping until none remain. No focus stealing, no tab-order
+guessing. Screenshot timeline: at 3 s the browser is still launching; at 5 s
+the single "Rehbara - YouTube" tab is already playing.
