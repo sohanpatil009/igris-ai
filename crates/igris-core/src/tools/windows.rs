@@ -223,6 +223,26 @@ fn focus_hwnd(win: &WinRow) -> Result<String, String> {
     ))
 }
 
+/// Bring the window owned by `pid` to the foreground (z-order index 1),
+/// so a screen capture sees that window rather than an overlapping one.
+pub(crate) fn focus_window_by_pid(pid: u32) -> Result<String, String> {
+    let rows = top_windows()?;
+    let Some(win) = rows.into_iter().find(|w| w.pid == pid) else {
+        return Err(format!("no visible window found for pid {pid} yet"));
+    };
+    focus_hwnd(&win)
+}
+
+/// Focus a window by title/app-name match (used when the spawned pid is a
+/// launcher and the real window belongs to a different process).
+pub(crate) fn focus_window_by_title(target: &str) -> Result<String, String> {
+    let rows = top_windows()?;
+    let Some(win) = find_best_match(&rows, target) else {
+        return Err(no_match_message(target, &rows));
+    };
+    focus_hwnd(win)
+}
+
 pub(crate) fn run_focus_window(args: &Value) -> Result<String, String> {
     let target = required_str(args, "target", "focus_window")?;
     if target.trim().is_empty() {

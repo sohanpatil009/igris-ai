@@ -23,6 +23,23 @@ fn script_path() -> PathBuf {
     }
 }
 
+/// Capture the whole screen and ask Mirage what is actually visible.
+/// Used after IGRIS opens an app so the LLM can confirm the right window
+/// appeared instead of trusting "Launched <app>" alone.
+pub fn describe_screen() -> Result<String, String> {
+    let (w, h, rgb) = crate::tools::capture_screen_rgb()?;
+    let path = std::env::temp_dir().join("igris-screen-verify.png");
+    image::save_buffer(&path, &rgb, w, h, image::ColorType::Rgb8)
+        .map_err(|e| format!("could not save screen capture: {e}"))?;
+    let out = describe_image(&path)?;
+    let _ = std::fs::remove_file(&path);
+    let mut s = out.replace('\n', " ").split_whitespace().collect::<Vec<_>>().join(" ");
+    if s.chars().count() > 600 {
+        s = s.chars().take(600).collect::<String>() + "...";
+    }
+    Ok(s)
+}
+
 /// Describe `image` with the locally provisioned Mirage weights.
 /// Returns a short plain-text summary suitable for prepending to a prompt.
 pub fn describe_image(image: &Path) -> Result<String, String> {

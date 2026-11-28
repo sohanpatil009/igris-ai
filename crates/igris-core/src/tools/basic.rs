@@ -323,7 +323,56 @@ pub(crate) fn run_open_app(args: &Value) -> Result<String, String> {
             }
         }
         match cmd.spawn() {
-            Ok(_child) => return Ok(format!("Launched {app}.")),
+            Ok(child) => {
+                let pid = child.id();
+                drop(child); /* app keeps running; only our handle closes */
+                let mut out = format!("Launched {app} (pid {pid}).");
+                /* Give the window a moment to appear, then put it at z-order
+                 * index 1 (foreground) so a screen capture sees it clearly. */
+                let mut focus_msg: Option<String> = None;
+                for _ in 0..6 {
+                    std::thread::sleep(std::time::Duration::from_millis(500));
+                    if let Ok(f) = crate::tools::windows::focus_window_by_pid(pid) {
+                        focus_msg = Some(f);
+                        break;
+                    }
+                }
+                if focus_msg.is_none() {
+                    /* Windows 11 Notepad (and some launchers) hand the window
+                     * to another process, so fall back to the app's title. */
+                    let title = match app {
+                        "notepad" => "Notepad",
+                        "calc" => "Calculator",
+                        "chrome" => "Chrome",
+                        "spotify" => "Spotify",
+                        "vscode" => "Visual Studio Code",
+                        other => other,
+                    };
+                    match crate::tools::windows::focus_window_by_title(title) {
+                        Ok(f) => focus_msg = Some(f),
+                        Err(e) => out.push_str(&format!("\nWindow not yet visible: {e}")),
+                    }
+                }
+                if let Some(ref f) = focus_msg {
+                    out.push_str(&format!("\n{f}"));
+                }
+                /* Visual confirmation for the LLM: Mirage describes what is
+                 * actually on screen, so Qwen/LFM3 can tell the right app
+                 * opened instead of trusting the launch call. Set
+                 * MOON_VISION_VERIFY=0 to skip the ~10 s check. */
+                if focus_msg.is_some()
+                    && std::env::var("MOON_VISION_VERIFY").as_deref() != Ok("0")
+                {
+                    match crate::vision::describe_screen() {
+                        Ok(d) => out.push_str(&format!("\nVisible on screen (Mirage): {d}")),
+                        Err(e) => out.push_str(&format!("\nVision check unavailable: {e}")),
+                    }
+                }
+                if std::env::var_os("MOON_DEBUG_RAW").is_some() {
+                    eprintln!("[open_app] {out}");
+                }
+                return Ok(out);
+            }
             Err(e) => last_err = format!("{candidate}: {e}"),
         }
     }

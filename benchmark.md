@@ -1820,3 +1820,24 @@ PTT note: with the looping synthetic WAV the live STT still emits a fragment
 ("Round 5 Speech recognition should transcribe this clearly...") rather than
 the full sentence batch mode gets, confirming the live-finalization issue is
 separate from capture.
+
+## Visual verification of opened apps (2026-11-29)
+
+`open_app` now: launches the app, retries window lookup for up to ~3 s by
+pid, falls back to an app-name/title match (Windows 11 Notepad hands its
+window to a different pid), brings that window to the foreground with
+`SetForegroundWindow` (z-order index 1), then runs Mirage on a full-screen
+capture and appends the description to the tool result. Qwen therefore sees
+what actually appeared, not just "Launched notepad". `MOON_VISION_VERIFY=0`
+skips the ~10 s vision check.
+
+Verified with `chat "Open Notepad"` (Qwen, warm server, total 6.87 s):
+
+```
+[open_app] Launched notepad (pid 16924).
+Focused: Untitled - Notepad — Notepad.exe (pid 17608). It is now the foreground window.
+Visible on screen (Mirage): ... File | Edit | Untitled | View ...
+```
+The description contains Notepad's real menu bar, confirming the correct
+window was opened, focused and captured. Before the title fallback, the
+spawned pid had no window and Mirage captured an unrelated app - fixed.

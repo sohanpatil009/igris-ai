@@ -337,7 +337,7 @@ fn launch_default_viewer(path: &Path) -> Result<(), String> {
 }
 
 /// Capture the primary monitor as RGB bytes (top-down, row-major).
-fn capture_screen_rgb() -> Result<(u32, u32, Vec<u8>), String> {
+pub(crate) fn capture_screen_rgb() -> Result<(u32, u32, Vec<u8>), String> {
     /* SAFETY: standard GDI screen capture. Every handle taken below is
      * released on every path before returning. */
     unsafe {

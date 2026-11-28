@@ -130,6 +130,7 @@ mod windows;
 
 pub use config_tools::{config_tools_path, load_config_tools};
 pub use registry::{DispatchPhase, Registry, ToolDef};
+pub(crate) use system::capture_screen_rgb;
 /// Re-export for llm.rs's history compaction (the shared module itself
 /// stays private to the tool families).
 pub(crate) use shared::truncate_chars;

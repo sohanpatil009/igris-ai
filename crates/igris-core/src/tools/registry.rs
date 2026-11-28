@@ -34,6 +34,8 @@ fn tool_budget(name: &str) -> Duration {
         "browser_vision_click" => Duration::from_secs(45),
         // screenshot + Mirage locate + click + verified state
         "browser_media" => Duration::from_secs(30),
+        // launch + focus + Mirage screen description
+        "open_app" => Duration::from_secs(30),
         "browser_close" => Duration::from_secs(10),
         // walk + hash budget inside find_duplicates itself
         "find_duplicates" => Duration::from_secs(120),
