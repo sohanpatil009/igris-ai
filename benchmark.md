@@ -2151,3 +2151,34 @@ This is the honest cost of the MCP-only decision: browser play and direct MCP
 system calls work, but clock/calculator/memory/media/app-launch are gone and
 some file-search tasks now burn rounds. The earlier `goal.md` 75/82 figure
 does **not** apply to this build.
+
+### MCP routing hints — after the fix (2026-11-29)
+
+The regressions were model-language problems, not missing capabilities. Fixed
+by adding "USE THIS WHEN" prefixes to the MCP tool descriptions
+(`mcp_tool_hint` in `tools.rs`) and a compact intent→server routing table at
+the **end** of the system prompt (small models attend to it better there):
+
+- local apps → `mcp_d3sk_mcp_app_launch` / `mcp_sys_mcp_process_start`
+- media keys → `mcp_d3sk_mcp_key_press` / `mcp_sys_mcp_keyboard_press`
+- time → `mcp_d3sk_mcp_shell(cmd='Get-Date')`; simple arithmetic → answer directly
+- URLs → `mcp_browser_rs_browser_navigate`; videos → `mcp_browser_play_video`
+- files → `mcp_filesystem_mcp_*` with `path` only (no filtering args)
+- memory/reminders → none exist; say so plainly
+
+The one-call video helper was renamed `mcp_browser_play_video` so its name
+alone prevents misuse for generic URLs, and its `query` path now resolves the
+video through browser-rs instead of the deleted `web_search`.
+
+Focused MCP-only check, 12 prompts × 2 models:
+
+| Model | OK / total |
+|---|---:|
+| LFM3-Omni-2B | 12/12 |
+| Qwen3.5-4B | 12/12 |
+| **Combined** | **24/24** |
+
+All 12 were real completions: time via shell, RAM via `system_stats`, Notepad
+via `app_launch`, media keys, URL navigation, YouTube play, README find/read,
+dir listing, screen size and screenshot. Qwen needed 7 rounds for "Pause music"
+but still completed. Tests remain 377 passed / 0 failed / 1 ignored.

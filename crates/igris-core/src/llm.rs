@@ -349,6 +349,19 @@ pub fn system_prompt_with_tools(base: &str, tools_on: bool, user_hint: &str) -> 
             s.push_str("\n\n");
             s.push_str(skill);
         }
+        /* MCP-only routing table. The 198 MCP tools are namespaced by server,
+         * so the model needs an explicit intent -> family map; otherwise it
+         * reaches for the one tool whose description looks like "action". */
+        s.push_str("\n\n## Tool routing (MCP only)\n\
+- Open a local app (Notepad, Chrome, VS Code) -> mcp_d3sk_mcp_app_launch or mcp_sys_mcp_process_start. Not a browser tool.\n\
+- Pause/play/skip music or volume -> mcp_d3sk_mcp_key_press or mcp_sys_mcp_keyboard_press with MediaPlayPause / MediaNextTrack / VolumeUp. Not a browser tool.\n\
+- Current time -> mcp_d3sk_mcp_shell (cmd='Get-Date') or mcp_sys_mcp_shell_exec. No clock tool.\n\
+- Simple arithmetic (e.g. 2 plus 2) -> answer directly from knowledge; do NOT call a tool.\n\
+- Open a URL -> mcp_browser_rs_browser_navigate or mcp_d3sk_mcp_navigate with an exact url. Never invent a URL.\n\
+- Play a song/video on YouTube -> mcp_browser_play_video with `query`. It finds the real URL itself. This tool is ONLY for videos, never for generic URLs.\n\
+- Files (list/read/write/search) -> mcp_filesystem_mcp_* tools with an explicit path.\n\
+- Screen/OCR/windows/processes -> mcp_sys_mcp_* tools.\n\
+- No memory or reminder tool exists: say so plainly rather than claiming to remember.\n");
     }
     s
 }
@@ -718,7 +731,7 @@ fn turn_messages(history: &[Value], user_text: &str) -> Vec<Value> {
                  success before execution, after an error, or from an armed plan. A search \
                  is not playback; a read is not a write. Report partial success and failures \
                  separately. Ask for missing details rather than inventing arguments. \
-                 For confirmation-required results, describe the plan and wait for the user."
+                 Only when a tool result explicitly says CONFIRMATION REQUIRED should you describe the plan and wait; otherwise complete the action in this turn."
             ));
         }
     }

@@ -156,6 +156,44 @@ fn play_button_ref(snapshot: &str) -> Option<String> {
     None
 }
 
+/// Short "use this when" prefix for the tools the small models confuse.
+/// These are still ordinary MCP tools — only their advertised text changes.
+fn mcp_tool_hint(server: &str, name: &str) -> &'static str {
+    match (server, name) {
+        ("d3sk-mcp", "app_launch") =>
+            "USE THIS to open any LOCAL application: pass command='notepad', 'chrome', 'code', etc. Never use a browser tool to open a local app. ",
+        ("d3sk-mcp", "key_press") =>
+            "USE THIS for media controls and shortcuts: keys=['MediaPlayPause'] to pause/play, ['MediaNextTrack'] to skip, ['MediaPrevTrack'] for previous, ['VolumeUp']/'VolumeDown'. Not for plain text (use type_text). ",
+        ("d3sk-mcp", "shell") =>
+            "USE THIS to run ONE shell command: cmd='Get-Date' for the current time; cmd='powershell -Command 2+2' for arithmetic. Not for opening apps. ",
+        ("d3sk-mcp", "navigate") =>
+            "USE THIS to open an exact URL in a browser session: pass url only. ",
+        ("sys-mcp", "keyboard_press") =>
+            "USE THIS for media controls: key='MediaPlayPause' (pause/play), 'MediaNextTrack' (skip), 'MediaPrevTrack', 'VolumeUp', 'VolumeDown'. Combine modifiers with '+', e.g. 'ctrl+s'. ",
+        ("sys-mcp", "shell_exec") =>
+            "USE THIS to run ONE shell command: command='Get-Date' for the time, or 'powershell -Command 2+2' for arithmetic. Not for opening apps. ",
+        ("sys-mcp", "process_start") =>
+            "USE THIS to start a local program: command='notepad'. ",
+        ("sys-mcp", "system_stats") =>
+            "USE THIS for RAM/CPU/disk usage questions. ",
+        ("sys-mcp", "system_info") =>
+            "USE THIS first to learn OS/screen capabilities. ",
+        ("sys-mcp", "screen_read") =>
+            "USE THIS to read text currently visible on screen (OCR); returns clickable coordinates. ",
+        ("filesystem-mcp", "list_directory") =>
+            "USE THIS to list a folder or find a file by name: pass `path` ONLY and read the returned listing yourself. Do NOT set pattern/max_depth/max_results — those filter the listing and can make it empty. ",
+        ("filesystem-mcp", "search_in_files") =>
+            "USE THIS to find text/code inside files: pass path and pattern. ",
+        ("filesystem-mcp", "read_file") =>
+            "USE THIS to read a text file: pass path. ",
+        ("browser-rs", "browser_navigate") | ("browser-rs", "browser_new_page") =>
+            "USE THIS to open an exact URL in a browser tab: pass url only. Never invent or guess a URL. ",
+        ("browser-rs", "browser_click") | ("browser-rs", "browser_snapshot") =>
+            "WORKFLOW: call browser_new_page or browser_navigate (omit `page`) first to get a page id like 'p1'; then browser_snapshot(page='p1') for refs; then browser_click(page='p1', ref/selector). Never pass a URL as `page`. ",
+        _ => "",
+    }
+}
+
 /// Register tools discovered from the MCP exes in `assets/mcp/`. Skipped in
 /// tests (and with MOON_MCP_SKIP=1) so unit tests stay hermetic and work on
 /// machines without the provisioned binaries.
@@ -175,14 +213,7 @@ fn register_mcp_tools(r: &mut Registry) {
                     let name = format!("mcp_{}_{}", server.replace('-', "_"), t.name);
                     let srv = server.to_string();
                     let tool = t.name.clone();
-                    /* browser-rs is stateful: a page id from navigate/new_page
-                     * must exist before snapshot/click/read. Without this hint
-                     * the model passes a URL as `page` and every call fails. */
-                    let hint = if server == "browser-rs" {
-                        "To play a video use `mcp_browser_open_and_click` (one step). For step-by-step control: call browser_new_page or browser_navigate (omit `page`) first to get a page id like 'p1'; then browser_snapshot(page='p1') for element refs; then browser_click(page='p1', ref/selector). Never pass a URL as the `page` argument. "
-                    } else {
-                        ""
-                    };
+                    let hint = mcp_tool_hint(server, &t.name);
                     r.register(ToolDef {
                         name,
                         desc: format!("[MCP {srv}] {hint}{}", t.description),
@@ -201,7 +232,7 @@ fn register_mcp_tools(r: &mut Registry) {
     /* One-call convenience over the stateful browser-rs API: open a URL and
      * optionally click an element, returning the page id for follow-ups. */
     r.register(ToolDef {
-        name: "mcp_browser_open_and_click".to_string(),
+        name: "mcp_browser_play_video".to_string(),
         desc: "Open a video URL in a managed browser tab and click its Play button. \
                ONLY for playing videos in a browser. Pass `url` when the user gave \
                an exact link, or `query` only for 'play SONG/VIDEO on YouTube' \
