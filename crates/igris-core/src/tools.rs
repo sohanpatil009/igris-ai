@@ -113,7 +113,6 @@
 
 
 mod basic;
-mod browser;
 mod config_tools;
 mod dev;
 mod files;
@@ -125,7 +124,6 @@ mod shared;
 #[cfg(test)]
 mod testkit;
 mod system;
-mod vendor_edit;
 mod web;
 mod windows;
 
@@ -137,11 +135,6 @@ pub(crate) use system::capture_screen_rgb;
 pub(crate) use shared::truncate_chars;
 
 use crate::tools::basic::{run_calculate, run_get_time, run_media_key, run_open_app, run_open_url};
-use crate::tools::browser::{
-    run_browser_click, run_browser_close, run_browser_open, run_browser_open_and_click,
-    run_browser_vision_click, run_browser_media,
-    run_browser_read,
-};
 use crate::tools::config_tools::CONFIG_TOOLS;
 use crate::tools::dev::run_run_command;
 use crate::tools::files::{
@@ -160,12 +153,11 @@ use crate::tools::recycle::{
     plan_empty_recycle_bin, run_empty_recycle_bin, run_recycle_bin,
 };
 use crate::tools::system::{run_disk_stats, run_process_stats, run_set_volume, run_screenshot, run_sys_stats};
-use crate::tools::vendor_edit::run_edit_file;
 use crate::tools::web::{
     run_download_file, run_github_repo_info, run_web_fetch, run_web_search,
 };
 use crate::tools::windows::{run_focus_window, run_list_windows};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::sync::{Arc, LazyLock};
 
 /// v1 seed tenants (open decisions 2/3 of 2026-11-13). Later steps swap in
@@ -336,44 +328,6 @@ pub fn seed_registry() -> Registry {
         run: Arc::new(run_write_file),
     });
     r.register(ToolDef {
-        name: "edit_file".to_string(),
-        desc: "Apply exact, unique-match text edits to an EXISTING text file \
-               inside the IGRIS workspace. Supply `edits` as an array of \
-               {oldText,newText}. Returns a git-style diff. Set `dryRun:true` \
-               to preview without writing. Use this instead of replace_file \
-               when changing part of a file."
-            .to_string(),
-        schema: json!({
-            "type": "object",
-            "properties": {
-                "path": {
-                    "type": "string",
-                    "description": "File path inside the IGRIS workspace"
-                },
-                "edits": {
-                    "type": "array",
-                    "description": "Exact text replacements to apply",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "oldText": { "type": "string" },
-                            "newText": { "type": "string" }
-                        },
-                        "required": ["oldText", "newText"]
-                    }
-                },
-                "dryRun": {
-                    "type": "boolean",
-                    "description": "Preview the diff without writing"
-                }
-            },
-            "required": ["path", "edits"]
-        }),
-        gated: false,
-        plan: None,
-        run: Arc::new(run_edit_file),
-    });
-    r.register(ToolDef {
         name: "replace_file".to_string(),
         desc: "Overwrite an EXISTING text file with new content. Gated: the first call \
               only validates the arguments and announces the plan — it does NOT write. \
@@ -535,179 +489,6 @@ pub fn seed_registry() -> Registry {
         gated: false,
         plan: None,
         run: Arc::new(run_open_url),
-    });
-    r.register(ToolDef {
-        name: "browser_open".to_string(),
-        desc: "Open a URL in an automation browser you control (Chrome DevTools \
-              Protocol): launches a dedicated browser - chrome, then brave, \
-              then edge; firefox is not supported - and returns the page \
-              title with a short text preview. It launches headless unless \
-              you pass headless false - do that when the user should see or \
-              hear the page (music, video). Use this when you must read \
-              the page or interact with it in later steps (browser_read, \
-              browser_click). Use web_fetch for plain pages, and open_url \
-              when the user just wants to see the site."
-            .to_string(),
-        schema: json!({
-            "type": "object",
-            "properties": {
-                "url": {
-                    "type": "string",
-                    "description": "The URL to open, e.g. https://example.com"
-                },
-                "browser": {
-                    "type": "string",
-                    "description": "Optional: chrome, brave or edge. Default: first installed of chrome, brave, edge."
-                },
-                "headless": {
-                    "type": "boolean",
-                    "description": "Optional: false shows the browser window (default true = headless)"
-                }
-            },
-            "required": ["url"]
-        }),
-        gated: false,
-        plan: None,
-        run: Arc::new(run_browser_open),
-    });
-    r.register(ToolDef {
-        name: "browser_open_and_click".to_string(),
-        desc: "Navigate the automation browser to a URL and click a target \
-              - in one step. Give text (the first link/button whose text or \
-              title contains it is clicked), or selector (exact CSS). For \
-              YouTube search results, selector \"ytd-video-renderer \
-              a#video-title\" always clicks the FIRST video whatever the \
-              song's spelling. E.g. to play a song: open the YouTube \
-              results?search_query=... URL and click the first video; \
-              autoplay is allowed in this browser, but finish with \
-              focus_window - Chrome defers playback in unfocused windows."
-            .to_string(),
-        schema: json!({
-            "type": "object",
-            "properties": {
-                "url": {
-                    "type": "string",
-                    "description": "The URL to open, e.g. https://www.youtube.com/results?search_query=NAME"
-                },
-                "text": {
-                    "type": "string",
-                    "description": "Text to click: the first link/button whose text or title contains it"
-                },
-                "selector": {
-                    "type": "string",
-                    "description": "CSS selector to click; on YouTube search results 'ytd-video-renderer a#video-title' is the first video"
-                },
-                "browser": {
-                    "type": "string",
-                    "description": "Optional: chrome, brave or edge. Default: first installed of chrome, brave, edge."
-                },
-                "headless": {
-                    "type": "boolean",
-                    "description": "Optional: false shows the browser window and lets audio play out (default true = headless)"
-                }
-            }
-        }),
-        gated: false,
-        plan: None,
-        run: Arc::new(run_browser_open_and_click),
-    });
-    r.register(ToolDef {
-        name: "browser_read".to_string(),
-        desc: "Read the page currently open in the automation browser: title, \
-              URL and up to ~3000 characters of visible text. Call \
-              browser_open first."
-            .to_string(),
-        schema: json!({ "type": "object", "properties": {} }),
-        gated: false,
-        plan: None,
-        run: Arc::new(run_browser_read),
-    });
-    r.register(ToolDef {
-        name: "browser_click".to_string(),
-        desc: "Click on the page currently open in the automation browser \
-              (call browser_open first): a CSS selector, text, or both - \
-              with both, the clicked element must match the selector AND \
-              contain the text (the safe way to say 'the link named X'). \
-              Use it e.g. to click the first video of a YouTube search so \
-              it starts playing; open the browser with headless false \
-              first if the user should hear it."
-            .to_string(),
-        schema: json!({
-            "type": "object",
-            "properties": {
-                "selector": {
-                    "type": "string",
-                    "description": "CSS selector; if text is also given, the element must match both"
-                },
-                "text": {
-                    "type": "string",
-                    "description": "Text to find: the clicked element's text or title must contain it"
-                }
-            }
-        }),
-        gated: false,
-        plan: None,
-        run: Arc::new(run_browser_click),
-    });
-    r.register(ToolDef {
-        name: "browser_vision_click".to_string(),
-        desc: "Click a button or link by its SCREEN POSITION instead of a CSS \
-               selector. Mirage takes a screenshot of the open page and locates \
-               the element whose visible text or name best matches `text`; a \
-               trusted mouse click is sent at its centre. Use this when \
-               browser_click's selectors miss (YouTube markup changes). Give \
-               text describing what to click, e.g. 'first video'. The result \
-               states OPENED with the new title/URL, or NOT OPENED if nothing \
-               happened. Only pass `text` - the position is detected from the
-               screenshot. Do not pass x/y; they are not used."
-            .to_string(),
-        schema: json!({
-            "type": "object",
-            "properties": {
-                "text": {
-                    "type": "string",
-                    "description": "What to click, e.g. 'first video' or 'Sign in'"
-                }
-            },
-            "required": ["text"]
-        }),
-        gated: false,
-        plan: None,
-        run: Arc::new(run_browser_vision_click),
-    });
-    r.register(ToolDef {
-        name: "browser_media".to_string(),
-        desc: "Control playback in the open automation browser: play, pause, \
-               next, previous or skip. Clicks the player's real buttons via \
-               CDP (className / aria-label, with direct video control as \
-               fallback) and reports the verified state - PLAYING or PAUSED \
-               with the current time and title. Call browser_open on a video \
-               page first."
-            .to_string(),
-        schema: json!({
-            "type": "object",
-            "properties": {
-                "action": {
-                    "type": "string",
-                    "enum": ["play", "pause", "next", "previous", "skip"],
-                    "description": "Which player control to activate"
-                }
-            },
-            "required": ["action"]
-        }),
-        gated: false,
-        plan: None,
-        run: Arc::new(run_browser_media),
-    });
-    r.register(ToolDef {
-        name: "browser_close".to_string(),
-        desc: "Close the automation browser opened by browser_open and free \
-              its memory. Safe to call when nothing is open."
-            .to_string(),
-        schema: json!({ "type": "object", "properties": {} }),
-        gated: false,
-        plan: None,
-        run: Arc::new(run_browser_close),
     });
     r.register(ToolDef {
         name: "media_key".to_string(),
@@ -1325,9 +1106,40 @@ pub fn seed_registry() -> Registry {
 /// the executable tools can never drift apart. Config-defined tools staged
 /// by `load_config_tools()` before this first use are folded in here
 /// (tests never call the loader, so test registries stay hermetic).
+/// Register tools discovered from the MCP exes in `assets/mcp/`. Skipped in
+/// tests (and with MOON_MCP_SKIP=1) so unit tests stay hermetic and work on
+/// machines without the provisioned binaries.
+fn register_mcp_tools(r: &mut Registry) {
+    for server in ["browser-rs", "d3sk-mcp", "sys-mcp", "filesystem-mcp"] {
+        match crate::mcp::connect_server(server) {
+            Ok(tools) => {
+                for t in tools {
+                    let name = format!("mcp_{}_{}", server.replace('-', "_"), t.name);
+                    let srv = server.to_string();
+                    let tool = t.name.clone();
+                    r.register(ToolDef {
+                        name,
+                        desc: format!("[MCP {srv}] {}", t.description),
+                        schema: t.schema,
+                        gated: false,
+                        plan: None,
+                        run: Arc::new(move |args: &Value| {
+                            crate::mcp::call_tool(&srv, &tool, args.clone())
+                        }),
+                    });
+                }
+            }
+            Err(e) => eprintln!("  mcp       : {server} unavailable ({e})"),
+        }
+    }
+}
+
 pub fn registry() -> &'static Registry {
     static REG: LazyLock<Registry> = LazyLock::new(|| {
         let mut r = seed_registry();
+        if !cfg!(test) && std::env::var("MOON_MCP_SKIP").is_err() {
+            register_mcp_tools(&mut r);
+        }
         if let Some(defs) = CONFIG_TOOLS.get() {
             for def in defs {
                 /* Config tools are always ungated, and they must not

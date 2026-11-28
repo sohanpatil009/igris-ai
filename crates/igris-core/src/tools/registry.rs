@@ -15,6 +15,9 @@ const TOOL_TIMEOUT: Duration = Duration::from_secs(5);
 /// dispatch layer stays the only place that knows about budgets. Barge-in
 /// still cuts the whole turn, so a slow build never traps the user.
 fn tool_budget(name: &str) -> Duration {
+    if name.starts_with("mcp_") {
+        return Duration::from_secs(30);
+    }
     match name {
         // dev commands: a cold `cargo build`/`test` can take minutes
         "run_command" => Duration::from_secs(120),
@@ -26,19 +29,10 @@ fn tool_budget(name: &str) -> Duration {
         // one API call + optional latest-release call
         "github_repo_info" => Duration::from_secs(20),
         // browser session: cold launch can hit a Defender scan of the exe
-        "browser_open" => Duration::from_secs(30),
-        "browser_open_and_click" => Duration::from_secs(30),
-        "browser_read" => Duration::from_secs(10),
-        "browser_click" => Duration::from_secs(10),
         // screenshot + Mirage inference + click + verify
-        "browser_vision_click" => Duration::from_secs(45),
         // screenshot + Mirage locate + click + verified state
-        "browser_media" => Duration::from_secs(30),
         // launch + focus + Mirage screen description
         "open_app" => Duration::from_secs(30),
-        // vendored crate: runtime + validation + diff
-        "edit_file" => Duration::from_secs(20),
-        "browser_close" => Duration::from_secs(10),
         // walk + hash budget inside find_duplicates itself
         "find_duplicates" => Duration::from_secs(120),
         _ => TOOL_TIMEOUT,
@@ -616,13 +610,6 @@ mod tests {
             names,
             vec![
                 "activity_log",
-                "browser_click",
-                "browser_close",
-                "browser_media",
-                "browser_open",
-                "browser_open_and_click",
-                "browser_read",
-                "browser_vision_click",
                 "calculate",
                 "close_app",
                 "content_search",
@@ -632,7 +619,6 @@ mod tests {
                 "delete_file",
                 "disk_stats",
                 "download_file",
-                "edit_file",
                 "empty_recycle_bin",
                 "file_metadata",
                 "file_search",

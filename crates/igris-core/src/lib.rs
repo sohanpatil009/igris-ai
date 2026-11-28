@@ -17,6 +17,7 @@ pub mod gating;
 pub mod hotkey;
 pub mod llm;
 pub mod live;
+pub mod mcp;
 pub mod memory;
 pub mod models;
 pub mod paths;

@@ -1,9 +1,0 @@
-/target
-/Cargo.lock
-/*.png
-/src/main.rs
-/debug
-# /testing_images*
-*ipynb*
-/testing_points/
-*.zip
