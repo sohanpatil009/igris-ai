@@ -2065,3 +2065,50 @@ priority order and keeps the first:
 | `mouse_scroll` | sys-mcp | d3sk-mcp | same |
 
 Net: 204 raw → 197 advertised. The helper adds one more tool (198).
+
+## goal.md capability audit — 63 spoken examples × 2 models (2026-11-29)
+
+The 63 example prompts in `goal.md` were run verbatim through `igris-ai chat`
+with both models. 22 were not executed live because they lock/shut down the
+machine, change volume/power, delete or move files, or require deferred
+WhatsApp/email integrations — those are marked SKIP in both runs.
+
+| Model | OK | WEAK | Skipped | Executed |
+|---|---:|---:|---:|---:|
+| LFM3-Omni-2B | 34 | 7 | 22 | 41 |
+| Qwen3.5-4B | 41 | 0 | 22 | 41 |
+| **Combined** | **75** | **7** | 44 | **82** |
+
+Per category (both models combined, executed only):
+
+| Category | OK / executed |
+|---|---:|
+| 1 Desktop & app control | 8/8 |
+| 2 Music & entertainment | 12/12 |
+| 3 Files & folders | 8/8 |
+| 4 Developer assistant | 6/10 |
+| 5 Browser & internet | 11/14 |
+| 6 Communication | 2/2 |
+| 7 System monitoring | 10/10 |
+| 8 Memory & personal | 12/12 |
+| 9 Agentic multi-step | 6/6 |
+
+LFM3's 7 weak cases are all context-free category 4/5 prompts ("Find where
+this function is defined", "Summarize this webpage", "Search for a particular
+GitHub repository") — no file or URL is supplied, so it burns rounds listing
+local directories. Qwen either finds a sensible interpretation or asks for the
+missing URL.
+
+**Important caveat:** these runs used the current build, which still has 41
+built-in tools. Most successes came from built-ins (`open_app`, `media_key`,
+`web_search`, `memory_save/recall`, `sys_stats`, `run_command`,
+`create_folder`, `find_duplicates`) plus a few MCP calls (browser play,
+`screen_read`, `network_info`, `system_stats`). Under a strict MCP-only build
+these results would not hold: no MCP server exposes web search, memory,
+clock, calculator, media keys, reminders or app launch by name. The MCP-only
+capability is materially narrower than this table suggests.
+
+Infra note: the first PowerShell driver hung after Qwen's "Open Chrome"
+because Chrome inherited the redirected stdout handle; it was killed and
+Qwen was re-run with a Python subprocess driver with per-case timeouts.
+All 126 cases then completed without a timeout.
