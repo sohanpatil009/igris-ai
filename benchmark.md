@@ -1938,3 +1938,40 @@ in-process to replace the Mirage click path, which does work end-to-end.
 The bridge is committed as an available library function but is **not wired
 into any tool**; no existing browser tool was replaced. Recommending against a
 swap until element discovery is proven on real browser pages.
+
+## MCP exe benchmark - all four servers (2026-11-29)
+
+Raw stdio JSON-RPC (`initialize`, `notifications/initialized`, `tools/list`,
+one representative `tools/call`) against the downloaded exes, wall-clock:
+
+| Server | Size | init | tools/list | probe call | Tools |
+|---|---:|---:|---:|---:|---:|
+| `browser-rs.exe` | 7.7 MB | 0.005 s | 0.001 s (68) | `browser_status` ~0 s | 68 |
+| `d3sk-mcp.exe` | 11.8 MB | 0.007 s | 0.001 s (47) | `app_list` ~0 s* | 47 |
+| `sys-mcp.exe` (target build) | 24.7 MB | 0.014 s | 0.001 s (72) | `screen_size` ~0 s | 72 |
+| `filesystem-mcp.exe` (Go) | 2.8 MB | 0.004 s | 0.001 s (17) | `list_allowed_directories` 0.001 s | 17 |
+
+\* first probe used a wrong name (`list_apps`), corrected to `app_list`.
+Handshake and per-call overhead are effectively free (single-digit ms).
+
+### Extra capabilities versus IGRIS's 49 built tools
+
+Diffing tool names (`examples/tool_list.rs`) against all four servers yields
+**190 distinct tool names IGRIS does not have**. Highlights by family:
+
+- **Browser (browser-rs):** cookies/storage/sessionStorage, network request
+  inspection + route block/mock, iframes, dialogs, forms, file upload, PDF
+  save, accessibility snapshots, multi-page/tab ownership, fingerprint check.
+- **System/UIA (sys-mcp):** accessibility tree/find/action, offline OCR
+  (`screen_read`, `screen_find_text`), image template matching, object
+  detection, window move/resize, process/service managers, network info,
+  shell sessions, JEV guarded decisions — the full winvision feature set.
+- **Desktop (d3sk-mcp):** `batch` (multi-tool in one call), app launch/focus/
+  close, clipboard, raw mouse/keyboard, shell, tab management.
+- **Files (filesystem-mcp):** regex replace / insert-after/before, append/
+  prepend, `copy_lines`, `search_in_files`, multi-file reads.
+
+These exes are separate processes (10–25 MB RSS each) with their own tokio
+runtimes; IGRIS's 49 in-process tools cost 0 MB extra. The capability gain is
+real and the protocol overhead is negligible - the remaining cost of adopting
+them is the client/bridge layer and re-verifying each tool, not speed.
