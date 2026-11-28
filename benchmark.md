@@ -2192,3 +2192,11 @@ url=<video>)` instead of `browser_new_page` — so a play request now leaves
 exactly one tab. Verified with a direct MCP probe: `browser_pages` returned a
 single page `p1  "Rehbara - YouTube"`. App-level rerun: `mcp_browser_play_video`
 → "Playing the Rehbara song on YouTube." (8.4 s).
+
+Chrome's own startup `about:blank` tab was still visible (browser-rs uses an
+ephemeral profile and does not expose that tab as an MCP page). Fixed with a
+best-effort cleanup after the Play click: `sys-mcp window_find(query='YouTube')`
+→ `window_focus(window_id)` → OS keys `ctrl+1`, `ctrl+w`. Screenshot
+verification afterwards shows a single tab "Rehbara - YouTube" with the video
+playing (0:02/0:20). Note browser-rs launches a fresh ephemeral Chrome, so
+this does not touch the user's own Chrome tabs.

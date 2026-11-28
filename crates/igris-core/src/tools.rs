@@ -194,6 +194,31 @@ fn mcp_tool_hint(server: &str, name: &str) -> &'static str {
     }
 }
 
+/// Best-effort cleanup of Chrome's startup about:blank tab. browser-rs
+/// launches its own ephemeral Chrome, which starts with about:blank; that
+/// tab is not exposed as an MCP page, so close it with OS-level keys after
+/// focusing the window. Any failure is ignored — playback already succeeded.
+fn close_chrome_blank_tab() {
+    let found = match crate::mcp::call_tool(
+        "sys-mcp", "window_find", json!({"query": "YouTube"}),
+    ) {
+        Ok(v) => v,
+        Err(_) => return,
+    };
+    let windows: Value = match serde_json::from_str(found.trim()) {
+        Ok(v) => v,
+        Err(_) => return,
+    };
+    let Some(id) = windows[0]["id"].as_u64() else { return };
+    if crate::mcp::call_tool("sys-mcp", "window_focus", json!({"window_id": id})).is_err() {
+        return;
+    }
+    std::thread::sleep(std::time::Duration::from_millis(250));
+    let _ = crate::mcp::call_tool("sys-mcp", "keyboard_press", json!({"key": "ctrl+1"}));
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    let _ = crate::mcp::call_tool("sys-mcp", "keyboard_press", json!({"key": "ctrl+w"}));
+}
+
 /// Register tools discovered from the MCP exes in `assets/mcp/`. Skipped in
 /// tests (and with MOON_MCP_SKIP=1) so unit tests stay hermetic and work on
 /// machines without the provisioned binaries.
@@ -341,6 +366,7 @@ fn register_mcp_tools(r: &mut Registry) {
                     }
                 }
                 if played {
+                    close_chrome_blank_tab();
                     Ok(format!("Playing video at {url} (page {page}, clicked Play)."))
                 } else {
                     let mut summary: String = opened.chars().take(600).collect();
