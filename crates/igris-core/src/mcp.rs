@@ -68,11 +68,19 @@ impl Conn {
     }
 
     fn start(exe: &Path) -> Result<(Self, Vec<McpTool>), String> {
-        let mut child = Command::new(exe)
-            .stdin(Stdio::piped())
+        let mut cmd = Command::new(exe);
+        cmd.stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
-            .env("MCP_ALLOWED_DIRS", crate::paths::asset_root().parent().unwrap_or(Path::new(".")))
+            .env("MCP_ALLOWED_DIRS", crate::paths::asset_root().parent().unwrap_or(Path::new(".")));
+        /* browser-rs passes AB_CHROME_FLAGS straight to the Chrome it
+         * launches. Without this, Chrome opens an about:blank startup tab
+         * that has to be closed later (~2 s of visible delay). With it,
+         * the first tab is the page we navigate to — no blank tab exists. */
+        if exe.file_name().and_then(|s| s.to_str()) == Some("browser-rs.exe") {
+            cmd.env("AB_CHROME_FLAGS", "--no-startup-window");
+        }
+        let mut child = cmd
             .spawn()
             .map_err(|e| format!("mcp spawn {}: {e}", exe.display()))?;
         let stdin = child.stdin.take().ok_or("mcp stdin")?;

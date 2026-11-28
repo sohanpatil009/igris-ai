@@ -2209,3 +2209,12 @@ unclean shutdown, so position-based Ctrl+1/Ctrl+W was replaced with UIA:
 `Close` button, looping until none remain. No focus stealing, no tab-order
 guessing. Screenshot timeline: at 3 s the browser is still launching; at 5 s
 the single "Rehbara - YouTube" tab is already playing.
+
+**Final fix — prevent the tab instead of closing it.** browser-rs passes
+`AB_CHROME_FLAGS` straight to the Chrome it launches; setting it to
+`--no-startup-window` makes Chrome open with no startup tab at all.
+`mcp.rs` now sets this env var when spawning `browser-rs.exe`. Screenshot at
+3 s after launch shows a single tab ("Rehbara song youtube at DuckDuckGo")
+and at 5 s the playing YouTube tab — no `about:blank` ever appears, so the
+2 s launch delay is irrelevant. The UIA close remains as a cheap safety net
+for any restored blank tabs (it finds none in this configuration).
