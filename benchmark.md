@@ -1841,3 +1841,30 @@ Visible on screen (Mirage): ... File | Edit | Untitled | View ...
 The description contains Notepad's real menu bar, confirming the correct
 window was opened, focused and captured. Before the title fallback, the
 spawned pid had no window and Mirage captured an unrelated app - fixed.
+
+## Rust/Go MCP server evaluation (2026-11-29)
+
+User asked to evaluate low-RAM MCP servers (Rust/Go) for browser, system,
+file and app operations. Downloaded Windows release binaries into
+`assets/mcp/` (gitignored) and measured idle RSS after 3 s with stdin held
+open:
+
+| Server | Binary | Idle RSS | Scope |
+|---|---|---:|---|
+| `browser-rs` v0.8.1 | 7.4 MB | 13.5 MB | 68 browser tools, CDP, ~6 MB claimed by upstream |
+| `d3sk-mcp` v1.0.0 | 3.6 MB zip (11.8 MB exe) | 19.6 MB | desktop, browser, clipboard, files, apps, shell - all-in-one |
+| `winvision-mcp` v0.2.1 | 1.1 MB | 10.1 MB | Windows UIA tree, OCR, window manager, clipboard, input; ~34 ms snapshot / ~1 ms clicks upstream |
+| `filesystem-mcp` v1.0.0 (Go) | 2.6 MB | 8.0 MB | 18 filesystem tools with dry-run edits, regex search, allowlisted dirs |
+
+Honest comparison: these are far smaller than Node/Python MCP servers
+(~180-620 MB), but they are still **extra processes**. IGRIS's built tools
+run in-process with **0 MB extra RAM** and are already verified end-to-end.
+So "less RAM" is true only versus Node/Python MCP, not versus our tools.
+
+Where an MCP sidecar really would work better: `winvision-mcp` finds buttons
+by **name through Windows UI Automation** (~ms) instead of Mirage's ~10 s
+screenshot+inference coordinate click, and `d3sk-mcp` supplies the still-open
+`clipboard_get`/`clipboard_set` todo items. `browser-rs` has far more browser
+tools than our ten. Replacing everything would mean building an MCP client
+(stdio JSON-RPC + tool discovery/dispatch) and reversing the earlier no-MCP
+decision - not done here; awaiting user approval.
