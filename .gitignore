@@ -1,4 +1,5 @@
 /target
+**/target/
 # llama.cpp runtime binaries are tracked; models and other assets stay local
 /assets/*
 !/assets/llama-cpp/

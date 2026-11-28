@@ -1,0 +1,13 @@
+[package]
+name = "igris-vendor"
+version = "0.1.0"
+edition = "2024"
+description = "Licensed Rust tool libraries vendored for the single-exe IGRIS build"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+# sys-mcp: MIT, Windows UIA/OCR/window/input/clipboard/file/shell tools.
+# Built as a library only - its own MCP server binary is not included.
+sys-mcp = { path = "../../vendor/sys-mcp" }
+# rust-mcp-filesystem: MIT, read-only-by-default filesystem tools incl. edit_file.
+rust-mcp-filesystem = { path = "../../vendor/rust-mcp-filesystem" }

@@ -1,0 +1,36 @@
+# Build artifacts
+/target/
+**/*.rs.bk
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Environment
+.env
+.env.*
+
+# OCR model cache (downloaded at runtime)
+ocr-models/
+
+# Claude settings
+.claude/
+
+# Worktrees
+.worktrees
+# Shared build cache for worktrees
+/.cargo-target
+
+# Local cargo config (shared build cache)
+/.cargo/
+
+# Log files
+*.log

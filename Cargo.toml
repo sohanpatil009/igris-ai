@@ -10,4 +10,6 @@
 #   tauri) finds them too.
 [workspace]
 resolver = "3"
-members = ["crates/igris-core", "crates/igris-cli"]
+members = ["crates/igris-core", "crates/igris-cli", "crates/igris-vendor"]
+# browser-rs-mcp keeps its own workspace (Apache-2.0); linked in a later phase.
+exclude = ["vendor/browser-rs-mcp", "vendor/d3sk-mcp"]
