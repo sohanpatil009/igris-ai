@@ -125,6 +125,7 @@ mod shared;
 #[cfg(test)]
 mod testkit;
 mod system;
+mod vendor_edit;
 mod web;
 mod windows;
 
@@ -159,6 +160,7 @@ use crate::tools::recycle::{
     plan_empty_recycle_bin, run_empty_recycle_bin, run_recycle_bin,
 };
 use crate::tools::system::{run_disk_stats, run_process_stats, run_set_volume, run_screenshot, run_sys_stats};
+use crate::tools::vendor_edit::run_edit_file;
 use crate::tools::web::{
     run_download_file, run_github_repo_info, run_web_fetch, run_web_search,
 };
@@ -332,6 +334,44 @@ pub fn seed_registry() -> Registry {
         gated: false,
         plan: None,
         run: Arc::new(run_write_file),
+    });
+    r.register(ToolDef {
+        name: "edit_file".to_string(),
+        desc: "Apply exact, unique-match text edits to an EXISTING text file \
+               inside the IGRIS workspace. Supply `edits` as an array of \
+               {oldText,newText}. Returns a git-style diff. Set `dryRun:true` \
+               to preview without writing. Use this instead of replace_file \
+               when changing part of a file."
+            .to_string(),
+        schema: json!({
+            "type": "object",
+            "properties": {
+                "path": {
+                    "type": "string",
+                    "description": "File path inside the IGRIS workspace"
+                },
+                "edits": {
+                    "type": "array",
+                    "description": "Exact text replacements to apply",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "oldText": { "type": "string" },
+                            "newText": { "type": "string" }
+                        },
+                        "required": ["oldText", "newText"]
+                    }
+                },
+                "dryRun": {
+                    "type": "boolean",
+                    "description": "Preview the diff without writing"
+                }
+            },
+            "required": ["path", "edits"]
+        }),
+        gated: false,
+        plan: None,
+        run: Arc::new(run_edit_file),
     });
     r.register(ToolDef {
         name: "replace_file".to_string(),

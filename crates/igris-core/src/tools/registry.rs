@@ -36,6 +36,8 @@ fn tool_budget(name: &str) -> Duration {
         "browser_media" => Duration::from_secs(30),
         // launch + focus + Mirage screen description
         "open_app" => Duration::from_secs(30),
+        // vendored crate: runtime + validation + diff
+        "edit_file" => Duration::from_secs(20),
         "browser_close" => Duration::from_secs(10),
         // walk + hash budget inside find_duplicates itself
         "find_duplicates" => Duration::from_secs(120),
@@ -630,6 +632,7 @@ mod tests {
                 "delete_file",
                 "disk_stats",
                 "download_file",
+                "edit_file",
                 "empty_recycle_bin",
                 "file_metadata",
                 "file_search",

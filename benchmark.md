@@ -1889,3 +1889,35 @@ unique gains: sys-mcp's UIA/OCR/window set (~ms clicks instead of Mirage's
 tools versus our ~10. These are Rust libraries with their own tokio runtimes
 and server binaries; fusing them into IGRIS's sync exe is a staged refactor.
 No built tools were replaced yet.
+
+### Wired vendored `edit_file` (2026-11-29)
+
+`edit_file` is now a registered IGRIS tool backed by the MIT
+rust-mcp-filesystem library (unique-match enforcement, allowlisted root,
+git-style diff, dry-run). Agent test with Qwen (warm server):
+
+```
+chat 'Use edit_file to change oldText "old" to newText "new" in <workspace file>'
+executing: edit_file
+-> 3.51 s, file changed from "hello old world" to "hello new world"
+```
+
+This closes the `edit_file` item from `todo.md`. Tests: 518 passed /
+1 pre-existing environment failure / 1 ignored.
+
+### Live MCP-server probe - better browser/system control? (2026-11-29)
+
+Spoke raw JSON-RPC over stdio to the downloaded/vendored servers:
+
+| Server | Result |
+|---|---|
+| `sys-mcp` (MIT Rust, winvision replacement) | handshake OK, **72 tools**; `screen_size` ~0 ms, `window_list` ~0 ms, `window_find "Notepad"` ~0 ms (found `Untitled - Notepad`), `clipboard_get` ~0.001 ms |
+| `browser-rs` (Apache-2.0 Rust) | handshake OK, **68 tools** exposed (`browser_click`, snapshots, cookies, evaluate, etc.) vs IGRIS's ~10 browser tools |
+
+So yes, the alternatives really do expose far more control, and the
+system/UIA calls are effectively instantaneous compared with Mirage's ~10 s
+screenshot+inference path. They are still separate processes with their own
+tokio runtimes; IGRIS has only linked the *libraries* so far and has not
+routed any existing tool through them. The winvision-specific feature set
+(UIA tree, OCR, window manager, clipboard) is covered by sys-mcp's
+`accessibility_tree`, `screen_read`, `window_manager` and `clipboard_*`.

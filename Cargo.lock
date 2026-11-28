@@ -2260,6 +2260,7 @@ dependencies = [
  "chrono",
  "cpal",
  "dirs 7.0.0",
+ "igris-vendor",
  "image",
  "moonshine-rs",
  "regex",
