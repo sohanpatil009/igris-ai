@@ -1868,3 +1868,24 @@ screenshot+inference coordinate click, and `d3sk-mcp` supplies the still-open
 tools than our ten. Replacing everything would mean building an MCP client
 (stdio JSON-RPC + tool discovery/dispatch) and reversing the earlier no-MCP
 decision - not done here; awaiting user approval.
+
+## MCP tool counts - vendored repos vs downloaded exes (2026-11-29)
+
+Counted from source (`#[tool]` / `#[mcp_tool]` attributes or dispatch match arms),
+not README claims:
+
+| Source | Tools | Notes |
+|---|---:|---|
+| `vendor/browser-rs-mcp` (Apache-2.0) | **68** | same code as `browser-rs.exe` (7.4 MB, 13.5 MB RSS) |
+| `vendor/d3sk-mcp` (MIT) | **47** | same code as `d3sk-mcp.exe` (11.8 MB exe, 19.6 MB RSS) |
+| `vendor/sys-mcp` (MIT) | **72** | MIT replacement for unlicensed `winvision-mcp.exe` (~10 tools, 10.1 MB RSS) |
+| `vendor/rust-mcp-filesystem` (MIT) | **24** | MIT Rust replacement for unlicensed Go `filesystem-mcp.exe` (18 tools, 8 MB RSS) |
+| IGRIS built-ins | **48** | in-process, 0 MB extra RAM, benchmarked end-to-end |
+
+The four repos total 211 tools but overlap heavily (d3sk's browser tools
+duplicate browser-rs; sys-mcp fs tools duplicate rust-mcp-filesystem). Real
+unique gains: sys-mcp's UIA/OCR/window set (~ms clicks instead of Mirage's
+~10 s), rust-mcp-filesystem's `edit_file`/ZIP/search, browser-rs's 68 browser
+tools versus our ~10. These are Rust libraries with their own tokio runtimes
+and server binaries; fusing them into IGRIS's sync exe is a staged refactor.
+No built tools were replaced yet.
