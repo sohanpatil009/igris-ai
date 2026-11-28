@@ -75,6 +75,112 @@ pub fn edit_file(
     })
 }
 
+/// Same as `uia_click`, but scoped to the window whose title contains
+/// `window_hint`. Without a window id UIA only searches the foreground window,
+/// which is often the agent's own terminal.
+pub fn uia_click_in(window_hint: &str, query: &str) -> Result<String, String> {
+    use sys_mcp::gui::backend::local::LocalBackend;
+    use sys_mcp::gui::types::{AccessibilityQuery, MouseButton};
+    use sys_mcp::gui::GuiClient;
+
+    if query.trim().is_empty() {
+        return Err("uia_click: empty query".to_string());
+    }
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| format!("vendor runtime: {e}"))?;
+    rt.block_on(async {
+        let client = GuiClient::new(LocalBackend::new(false).map_err(|e| format!("gui backend: {e}"))?);
+        let hint = window_hint.to_ascii_lowercase();
+        let window = client
+            .list_windows()
+            .await
+            .map_err(|e| format!("window list: {e}"))?
+            .into_iter()
+            .find(|w| w.title.to_ascii_lowercase().contains(&hint))
+            .ok_or_else(|| format!("no window title contains '{window_hint}'"))?;
+        let nodes = client
+            .find_ui_elements(AccessibilityQuery {
+                name: Some(query.to_string()),
+                role: None,
+                window_id: Some(window.id),
+                max_depth: Some(10),
+            })
+            .await
+            .map_err(|e| format!("UIA search: {e}"))?;
+        let node = nodes
+            .into_iter()
+            .find(|n| n.cx.is_some() && n.cy.is_some())
+            .ok_or_else(|| format!("no visible UI element named '{query}' in '{}'", window.title))?;
+        let name = node.name.clone().unwrap_or_else(|| query.to_string());
+        if node.actions.iter().any(|a| a == "invoke") {
+            client
+                .invoke_element_action(&node.id, "invoke", None)
+                .await
+                .map_err(|e| format!("UIA invoke: {e}"))?;
+            Ok(format!("UIA invoked '{name}' in '{}' by element id", window.title))
+        } else {
+            let (x, y) = (node.cx.unwrap() as u32, node.cy.unwrap() as u32);
+            client
+                .click(x, y, MouseButton::Left)
+                .await
+                .map_err(|e| format!("UIA click: {e}"))?;
+            Ok(format!("UIA clicked '{name}' at ({x},{y}) in '{}'", window.title))
+        }
+    })
+}
+
+/// Find a visible UI element by name through Windows UI Automation and
+/// activate it. Uses sys-mcp's local backend directly (no MCP hop, no
+/// screenshot, no Mirage inference). Returns a short description of what was
+/// activated so the LLM can verify the action.
+pub fn uia_click(query: &str) -> Result<String, String> {
+    use sys_mcp::gui::backend::local::LocalBackend;
+    use sys_mcp::gui::types::{AccessibilityQuery, MouseButton};
+    use sys_mcp::gui::GuiClient;
+
+    if query.trim().is_empty() {
+        return Err("uia_click: empty query".to_string());
+    }
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| format!("vendor runtime: {e}"))?;
+    rt.block_on(async {
+        let backend = LocalBackend::new(false).map_err(|e| format!("gui backend: {e}"))?;
+        let client = GuiClient::new(backend);
+        let nodes = client
+            .find_ui_elements(AccessibilityQuery {
+                name: Some(query.to_string()),
+                role: None,
+                window_id: None,
+                max_depth: Some(10),
+            })
+            .await
+            .map_err(|e| format!("UIA search: {e}"))?;
+        let node = nodes
+            .into_iter()
+            .find(|n| n.cx.is_some() && n.cy.is_some())
+            .ok_or_else(|| format!("no visible UI element named '{query}'"))?;
+        let name = node.name.clone().unwrap_or_else(|| query.to_string());
+        if node.actions.iter().any(|a| a == "invoke") {
+            client
+                .invoke_element_action(&node.id, "invoke", None)
+                .await
+                .map_err(|e| format!("UIA invoke: {e}"))?;
+            Ok(format!("UIA invoked '{name}' by element id"))
+        } else {
+            let (x, y) = (node.cx.unwrap() as u32, node.cy.unwrap() as u32);
+            client
+                .click(x, y, MouseButton::Left)
+                .await
+                .map_err(|e| format!("UIA click: {e}"))?;
+            Ok(format!("UIA clicked '{name}' at ({x},{y})"))
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

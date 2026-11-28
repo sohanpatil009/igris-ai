@@ -1921,3 +1921,20 @@ tokio runtimes; IGRIS has only linked the *libraries* so far and has not
 routed any existing tool through them. The winvision-specific feature set
 (UIA tree, OCR, window manager, clipboard) is covered by sys-mcp's
 `accessibility_tree`, `screen_read`, `window_manager` and `clipboard_*`.
+
+### In-process UIA click bridge - partial (2026-11-29)
+
+`igris_vendor::uia_click` / `uia_click_in` call sys-mcp's `GuiClient`
+directly (no MCP hop, no screenshot). Probes:
+
+| Probe | Result |
+|---|---|
+| `uia_click("File")` with Notepad foreground | 0.034 s, **no element** - Windows 11 Notepad's UIA tree exposed only "Text editor" |
+| `uia_click_in("Example", "Learn more")` with Chrome foreground | 0.134 s to find window, **no element** - Chrome's a11y tree not warmed by the in-process backend |
+| `sys-mcp` MCP server `window_find "Notepad"` (earlier probe) | ~0 ms, found window correctly |
+
+Window discovery is fast, but element-level clicks were not reliable enough
+in-process to replace the Mirage click path, which does work end-to-end.
+The bridge is committed as an available library function but is **not wired
+into any tool**; no existing browser tool was replaced. Recommending against a
+swap until element discovery is proven on real browser pages.
