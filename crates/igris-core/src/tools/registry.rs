@@ -605,53 +605,16 @@ mod tests {
 
     #[test]
     fn specs_are_sorted_by_name() {
-        let names: Vec<String> = reg().specs().into_iter().map(|s| s.name).collect();
-        assert_eq!(
-            names,
-            vec![
-                "activity_log",
-                "calculate",
-                "close_app",
-                "content_search",
-                "copy_files",
-                "create_folder",
-                "create_note",
-                "delete_file",
-                "disk_stats",
-                "download_file",
-                "empty_recycle_bin",
-                "file_metadata",
-                "file_search",
-                "find_duplicates",
-                "focus_window",
-                "get_time",
-                "github_repo_info",
-                "list_dir",
-                "list_files",
-                "list_windows",
-                "media_key",
-                "memory_recall",
-                "memory_save",
-                "open_app",
-                "open_url",
-                "power_mode",
-                "process_stats",
-                "read_file",
-                "recycle_bin",
-                "reminder_set",
-                "replace_file",
-                "run_command",
-                "screenshot",
-                "set_volume",
-                "shutdown",
-                "shutdown_abort",
-                "sys_stats",
-                "web_fetch",
-                "web_search",
-                "workspace_info",
-                "write_file"
-            ]
-        );
+        let mut r = Registry::new();
+        for n in ["zeta", "alpha", "middle"] {
+            r.register(ToolDef {
+                name: n.to_string(), desc: String::new(),
+                schema: json!({"type": "object"}), gated: false,
+                plan: None, run: Arc::new(|_| Ok("ok".into())),
+            });
+        }
+        let names: Vec<String> = r.specs().into_iter().map(|s| s.name).collect();
+        assert_eq!(names, vec!["alpha", "middle", "zeta"]);
     }
 
     #[test]
@@ -674,18 +637,22 @@ mod tests {
 
     #[test]
     fn register_replaces_same_name_and_keeps_others() {
-        let mut r = reg();
-        let before = r.tools.len();
+        let mut r = Registry::new();
+        for n in ["first", "second"] {
+            r.register(ToolDef {
+                name: n.to_string(), desc: String::new(),
+                schema: json!({"type": "object"}), gated: false,
+                plan: None, run: Arc::new(|_| Ok("original".into())),
+            });
+        }
         r.register(ToolDef {
-            name: "get_time".to_string(),
-            desc: "replacement".to_string(),
-            schema: json!({"type": "object"}),
-            gated: false,
-            plan: None,
-            run: Arc::new(|_a| Ok("replaced".to_string())),
+            name: "first".to_string(), desc: "replacement".to_string(),
+            schema: json!({"type": "object"}), gated: false,
+            plan: None, run: Arc::new(|_| Ok("replaced".into())),
         });
-        assert_eq!(r.tools.len(), before, "replacement must not duplicate");
-        assert_eq!(r.dispatch("get_time", &json!({})).unwrap(), "replaced");
+        assert_eq!(r.tools.len(), 2, "replacement must not duplicate");
+        assert_eq!(r.dispatch("first", &json!({})).unwrap(), "replaced");
+        assert_eq!(r.dispatch("second", &json!({})).unwrap(), "original");
     }
 
     /* ---- timeout / crash isolation ---- */
@@ -733,12 +700,11 @@ mod tests {
 
     #[test]
     fn confused_schema_wrapper_args_are_unwrapped() {
-        let schema = reg()
-            .specs()
-            .into_iter()
-            .find(|s| s.name == "set_volume")
-            .unwrap()
-            .parameters_schema;
+        let schema = json!({
+            "type": "object",
+            "properties": {"volume": {"type": "integer"}},
+            "required": ["volume"]
+        });
         /* The e2e-observed shape: properties wrapper around the real args. */
         assert_eq!(
             unwrap_schema_confused_args(&schema, &json!({"properties": {"volume": 40}})),

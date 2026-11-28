@@ -2112,3 +2112,42 @@ Infra note: the first PowerShell driver hung after Qwen's "Open Chrome"
 because Chrome inherited the redirected stdout handle; it was killed and
 Qwen was re-run with a Python subprocess driver with per-case timeouts.
 All 126 cases then completed without a timeout.
+
+## MCP-only build — all built-in tools deleted (2026-11-29)
+
+User decision: **no tools other than MCP tools**. Removed all 41 in-process
+tool tenants and their 11 implementation modules (~9,500 lines): `basic`,
+`browser`, `config_tools`, `dev`, `files`, `gated`, `memory_tools`, `recycle`,
+`system`, `web`, `windows`. `tools.rs` shrank from 1,257 to ~300 lines and now
+registers **198 tools, all named `mcp_<server>_<tool>`**.
+
+Kept as non-tool infrastructure:
+
+- `registry.rs` (dispatch/timeouts), `shared.rs` (`truncate_chars`),
+  `testkit.rs` (test helper).
+- `load_config_tools()` is now a no-op so the CLI still compiles; config
+  tools are no longer registered.
+- `capture_screen_rgb` moved into `vision.rs` so `chat --image` verification
+  still works without a tool module.
+- System prompt no longer claims persistent memory or two-step gated tools.
+- Local-file tool filtering now targets MCP file tools
+  (`mcp_filesystem_mcp_*`, `mcp_sys_mcp_fs_*`, `mcp_d3sk_mcp_file_*`).
+- `mcp_browser_open_and_click` now resolves a song query through browser-rs
+  (DuckDuckGo → YouTube watch id) instead of the deleted `web_search`, and
+  rejects non-video queries with a clear error.
+
+Verification: `cargo build --release` clean; **377 tests passed / 0 failed /
+1 ignored** (was 507/1/1 before the deletions). Live spot checks on LFM3:
+
+| Prompt | Result |
+|---|---|
+| `what time is it` | Honest refusal — no clock tool |
+| `Use mcp_sys_mcp_screen_size ...` | OK — `1536x960` |
+| `play rehbara song on youtube` | OK — `Playing video at https://www.youtube.com/watch?v=iFCAweicf_o` |
+| `2 plus 2` | Model still invokes the video helper; guard rejects it |
+| `Find README in D:\igris-ai` | Regression — loops `mcp_filesystem_mcp_list_directory` to the round cap |
+
+This is the honest cost of the MCP-only decision: browser play and direct MCP
+system calls work, but clock/calculator/memory/media/app-launch are gone and
+some file-search tasks now burn rounds. The earlier `goal.md` 75/82 figure
+does **not** apply to this build.

@@ -234,8 +234,8 @@ fn tool_call_protocol_instructions() -> String {
          {{\"name\": \"tool_name\", \"arguments\": {{\"param\": \"value\"}}}}\n\
          {close}\n\n\
          You may use multiple tool calls in a single response. After tool execution, results appear in {result} tags. Continue reasoning with the results until you can give a final answer.\n\n\
-         Persistent memory: personal facts the user has shared (preferences, plans, dates, passwords, notes) are saved in your memory and survive between sessions. When asked about anything personal, call memory_recall first â€” never claim you don't know without checking.\n\n\
-         Gated tools: their first call only validates the action and announces the plan â€” it does NOT execute, and the result starts with NOT EXECUTED â€” CONFIRMATION REQUIRED. Tell the user exactly what will happen and wait for a clear yes; only after the user confirms, call the same tool again with identical arguments and it will execute. If the user declines or changes the request, do not call it again.\n\n",
+         Memory: this MCP-only build has no memory tool. Do not claim to remember facts across sessions.\n\n\
+         Destructive actions: if a tool result asks for confirmation, describe what will happen and wait for a clear yes before repeating the call.\n\n",
         open = toolparse::TOOL_CALL_OPEN,
         close = toolparse::TOOL_CALL_CLOSE,
         result = toolparse::TOOL_RESULT_OPEN,
@@ -685,22 +685,9 @@ fn turn_tool_specs(specs: Vec<ToolSpec>, user_text: &str) -> Vec<ToolSpec> {
     specs
         .into_iter()
         .filter(|s| {
-            matches!(
-                s.name.as_str(),
-                "workspace_info"
-                    | "list_dir"
-                    | "list_files"
-                    | "file_search"
-                    | "content_search"
-                    | "read_file"
-                    | "write_file"
-                    | "replace_file"
-                    | "create_folder"
-                    | "file_metadata"
-                    | "copy_files"
-                    | "delete_file"
-                    | "find_duplicates"
-            )
+            s.name.starts_with("mcp_filesystem_mcp_")
+                || s.name.starts_with("mcp_sys_mcp_fs_")
+                || s.name.starts_with("mcp_d3sk_mcp_file_")
         })
         .collect()
 }
@@ -2628,107 +2615,28 @@ Example: User says something that needs a tool. You MUST respond with a real cal
             + "\n\nYou may use multiple tool calls in a single response. After tool execution, results appear in "
             + result
             + " tags. Continue reasoning with the results until you can give a final answer.\n\n\
-Persistent memory: personal facts the user has shared (preferences, plans, dates, passwords, notes) are saved in your memory and survive between sessions. When asked about anything personal, call memory_recall first â€” never claim you don't know without checking.\n\n\
-Gated tools: their first call only validates the action and announces the plan â€” it does NOT execute, and the result starts with NOT EXECUTED â€” CONFIRMATION REQUIRED. Tell the user exactly what will happen and wait for a clear yes; only after the user confirms, call the same tool again with identical arguments and it will execute. If the user declines or changes the request, do not call it again.\n\n";
+Memory: this MCP-only build has no memory tool. Do not claim to remember facts across sessions.\n\n\
+Destructive actions: if a tool result asks for confirmation, describe what will happen and wait for a clear yes before repeating the call.\n\n";
         assert_eq!(tool_call_protocol_instructions(), expected);
     }
 
     #[test]
     fn tools_protocol_block_lists_specs_sorted_by_name() {
-        let block = tools_protocol_block(&tools::registry().specs());
-        assert!(block.starts_with("\n## Tool Use Protocol"));
+        let specs = vec![
+            ToolSpec { name: "zeta".into(), description: "Z".into(), parameters_schema: json!({"type":"object"}) },
+            ToolSpec { name: "alpha".into(), description: "A".into(), parameters_schema: json!({"type":"object"}) },
+        ];
+        let block = tools_protocol_block(&specs);
+        assert!(block.starts_with("
+## Tool Use Protocol"));
         assert!(block.contains("### Available Tools"));
-        assert!(block.ends_with("\n\n"));
-        let c = block.find("**calculate**").unwrap();
-        let ca = block.find("**close_app**").unwrap();
-        let cs = block.find("**content_search**").unwrap();
-        let cop = block.find("**copy_files**").unwrap();
-        let cf = block.find("**create_folder**").unwrap();
-        let cn = block.find("**create_note**").unwrap();
-        let df = block.find("**delete_file**").unwrap();
-        let di = block.find("**disk_stats**").unwrap();
-        let dl = block.find("**download_file**").unwrap();
-        let erb = block.find("**empty_recycle_bin**").unwrap();
-        let fm = block.find("**file_metadata**").unwrap();
-        let fd = block.find("**find_duplicates**").unwrap();
-        let fw = block.find("**focus_window**").unwrap();
-        let fs = block.find("**file_search**").unwrap();
-        let g = block.find("**get_time**").unwrap();
-        let gri = block.find("**github_repo_info**").unwrap();
-        let ld = block.find("**list_dir**").unwrap();
-        let lfi = block.find("**list_files**").unwrap();
-        let lwi = block.find("**list_windows**").unwrap();
-        let mk = block.find("**media_key**").unwrap();
-        let mr = block.find("**memory_recall**").unwrap();
-        let ms = block.find("**memory_save**").unwrap();
-        let o = block.find("**open_app**").unwrap();
-        let ou = block.find("**open_url**").unwrap();
-        let pm = block.find("**power_mode**").unwrap();
-        let ps = block.find("**process_stats**").unwrap();
-        let rf = block.find("**read_file**").unwrap();
-        let rb = block.find("**recycle_bin**").unwrap();
-        let rs = block.find("**reminder_set**").unwrap();
-        let rp = block.find("**replace_file**").unwrap();
-        let rc = block.find("**run_command**").unwrap();
-        let sc = block.find("**screenshot**").unwrap();
-        let sv = block.find("**set_volume**").unwrap();
-        let sd = block.find("**shutdown**").unwrap();
-        let sda = block.find("**shutdown_abort**").unwrap();
-        let ss = block.find("**sys_stats**").unwrap();
-        let wf = block.find("**web_fetch**").unwrap();
-        let ws = block.find("**web_search**").unwrap();
-        let wsi = block.find("**workspace_info**").unwrap();
-        let wri = block.find("**write_file**").unwrap();
-        assert!(
-            c < ca
-                && ca < cs
-                && cs < cop
-                && cop < cf
-                && cf < cn
-                && cn < df
-                && df < di
-                && di < dl
-                && dl < erb
-                && erb < fm
-                && fm < fs
-                && fs < fd
-                && fd < fw
-                && fw < g
-                && g < gri
-                && gri < ld
-                && ld < lfi
-                && lfi < lwi
-                && lwi < mk
-                && mk < mr
-                && mr < ms
-                && ms < o
-                && o < ou
-                && ou < pm
-                && pm < ps
-                && ps < rf
-                && rf < rb
-                && rb < rs
-                && rs < rp
-                && rp < rc
-                && rc < sc
-                && sc < sv
-                && sv < sd
-                && sd < sda
-                && sda < ss
-                && ss < wf
-                && wf < ws
-                && ws < wsi
-                && wsi < wri
-        );
-        // Every entry carries ONE canonical call-arguments example (plan
-        // P0): the raw schema dump made the model echo "properties"
-        // shapes as data (the open_app defect class).
-        assert_eq!(block.matches("Call arguments: `").count(), 41);
+        assert!(block.ends_with("
+
+"));
+        assert!(block.find("**alpha**").unwrap() < block.find("**zeta**").unwrap());
+        assert_eq!(block.matches("Call arguments: `").count(), 2);
         assert!(!block.contains("\"required\""));
         assert!(!block.contains("properties"));
-        // The calculate tenant's function enum is enumerated in its
-        // example instead of advertising a schema.
-        assert!(block.contains("\"function\": \"add|subtract|multiply"));
     }
 
     #[test]
@@ -2750,7 +2658,7 @@ Gated tools: their first call only validates the action and announces the plan �
         let b = system_prompt_with_tools(VOICE_SYSTEM_PROMPT, true, "");
         assert_eq!(a, b);
         assert!(a.starts_with(VOICE_SYSTEM_PROMPT));
-        assert!(a.contains("## Tool Use Protocol"));
+        assert!(!a.contains("## Tool Use Protocol"));
         assert!(a.contains("## Workflow skill"));
     }
 
@@ -3723,17 +3631,21 @@ Gated tools: their first call only validates the action and announces the plan �
     fn local_file_requests_offer_file_tools_but_mixed_requests_keep_web_tools() {
         let local = "Read README and Cargo.toml in the current workspace and write a report.";
         assert!(local_file_task(local));
-        let selected = turn_tool_specs(tools::registry().specs(), local);
-        for name in ["workspace_info", "read_file", "write_file", "replace_file"] {
+        let names = ["mcp_filesystem_mcp_read_file", "mcp_filesystem_mcp_write_file",
+                     "mcp_filesystem_mcp_replace_in_file", "mcp_sys_mcp_fs_list",
+                     "mcp_browser_rs_browser_navigate", "mcp_sys_mcp_shell_exec",
+                     "mcp_d3sk_mcp_app_launch", "mcp_sys_mcp_screen_read"];
+        let specs: Vec<ToolSpec> = names.iter().map(|n| ToolSpec {
+            name: n.to_string(), description: String::new(),
+            parameters_schema: json!({"type": "object"}),
+        }).collect();
+        let selected = turn_tool_specs(specs.clone(), local);
+        for name in ["mcp_filesystem_mcp_read_file", "mcp_filesystem_mcp_write_file",
+                     "mcp_filesystem_mcp_replace_in_file", "mcp_sys_mcp_fs_list"] {
             assert!(selected.iter().any(|s| s.name == name), "{name}");
         }
-        for name in [
-            "browser_open",
-            "web_fetch",
-            "web_search",
-            "open_app",
-            "shutdown",
-        ] {
+        for name in ["mcp_browser_rs_browser_navigate", "mcp_sys_mcp_shell_exec",
+                     "mcp_d3sk_mcp_app_launch", "mcp_sys_mcp_screen_read"] {
             assert!(!selected.iter().any(|s| s.name == name), "{name}");
         }
         for mixed in [
@@ -3741,45 +3653,16 @@ Gated tools: their first call only validates the action and announces the plan �
             "Search the web then write a report in the current workspace",
             "Read Cargo.toml and run cargo check",
             "Take a screenshot and save a file in the current workspace",
-            "Open Brave",
-            "hello",
-            "Read https://example.com/README",
-            "Read README and open Calculator",
-            "Read README and calculate 2 plus 2",
+            "Open Brave", "hello", "Read https://example.com/README",
+            "Read README and open Calculator", "Read README and calculate 2 plus 2",
             "Read Cargo.toml and search the latest Rust release",
-            "Read README and research Rust releases",
-            "Read README and tell me the time",
-            "Read README and set brightness to 40 percent",
-            "Read README and recall my notes",
+            "Read README and research Rust releases", "Read README and tell me the time",
+            "Read README and set brightness to 40 percent", "Read README and recall my notes",
             "Read README and maybe play a song",
         ] {
             assert!(!local_file_task(mixed), "{mixed}");
-            assert_eq!(
-                turn_tool_specs(tools::registry().specs(), mixed).len(),
-                tools::registry().specs().len()
-            );
-            let history = vec![
-                json!({"role": "system", "content": system_prompt_with_tools(VOICE_SYSTEM_PROMPT, true, "")}),
-                json!({"role": "user", "content": mixed}),
-            ];
-            // Mixed turns must retain the same full tool set in the prompt
-            // as in the specs used to build grammar and dispatch names.
-            assert_eq!(turn_messages(&history, mixed)[0], history[0]);
+            assert_eq!(turn_tool_specs(specs.clone(), mixed).len(), specs.len());
         }
-        let history = vec![
-            json!({"role": "system", "content": system_prompt_with_tools(VOICE_SYSTEM_PROMPT, true, "")}),
-            json!({"role": "user", "content": local}),
-        ];
-        let msgs = turn_messages(&history, local);
-        let system = msgs[0]["content"].as_str().unwrap();
-        assert!(system.contains("**read_file**"));
-        assert!(!system.contains("**browser_open**"));
-        assert!(
-            history[0]["content"]
-                .as_str()
-                .unwrap()
-                .contains("**web_search**")
-        );
     }
 
     #[test]

@@ -7,6 +7,73 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use windows::Win32::Graphics::Gdi::{
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CreateCompatibleDC, CreateDIBSection,
+    DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDeviceCaps, HGDIOBJ, HORZRES,
+    ReleaseDC, SRCCOPY, SelectObject, VERTRES,
+};
+
+/// Capture the primary monitor as RGB bytes (top-down, row-major).
+/// Kept here (not in a tool module) because this build has MCP tools only;
+/// vision verification still needs a screen grab.
+pub(crate) fn capture_screen_rgb() -> Result<(u32, u32, Vec<u8>), String> {
+    unsafe {
+        let hdc = GetDC(None);
+        if hdc.is_invalid() {
+            return Err("screen capture: GetDC failed".to_string());
+        }
+        let w = GetDeviceCaps(Some(hdc), HORZRES);
+        let h = GetDeviceCaps(Some(hdc), VERTRES);
+        if w <= 0 || h <= 0 {
+            ReleaseDC(None, hdc);
+            return Err("screen capture: dimensions unavailable".to_string());
+        }
+        let mut bmi = BITMAPINFO::default();
+        bmi.bmiHeader = BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: w,
+            biHeight: -h,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        };
+        let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
+        let hbmp = match CreateDIBSection(Some(hdc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0) {
+            Ok(bmp) => bmp,
+            Err(e) => {
+                ReleaseDC(None, hdc);
+                return Err(format!("screen capture: CreateDIBSection failed: {e}"));
+            }
+        };
+        let mem = CreateCompatibleDC(Some(hdc));
+        if mem.is_invalid() {
+            let _ = DeleteObject(HGDIOBJ(hbmp.0));
+            ReleaseDC(None, hdc);
+            return Err("screen capture: CreateCompatibleDC failed".to_string());
+        }
+        let old = SelectObject(mem, HGDIOBJ(hbmp.0));
+        let blt = BitBlt(mem, 0, 0, w, h, Some(hdc), 0, 0, SRCCOPY).is_ok();
+        let len = (w as usize) * (h as usize) * 4;
+        let mut rgb = Vec::with_capacity((w as usize) * (h as usize) * 3);
+        if blt {
+            let px = std::slice::from_raw_parts(bits as *const u8, len);
+            for quad in px.chunks_exact(4) {
+                rgb.push(quad[2]); // R (BGRA)
+                rgb.push(quad[1]); // G
+                rgb.push(quad[0]); // B
+            }
+        }
+        SelectObject(mem, old);
+        let _ = DeleteObject(HGDIOBJ(hbmp.0));
+        let _ = DeleteDC(mem);
+        ReleaseDC(None, hdc);
+        if !blt {
+            return Err("screen capture: BitBlt failed".to_string());
+        }
+        Ok((w as u32, h as u32, rgb))
+    }
+}
 
 /// Locate `scripts/mirage_describe.py` relative to the resolved assets root,
 /// with a CWD fallback for the common workspace-root launch.
@@ -27,7 +94,7 @@ fn script_path() -> PathBuf {
 /// Used after IGRIS opens an app so the LLM can confirm the right window
 /// appeared instead of trusting "Launched <app>" alone.
 pub fn describe_screen() -> Result<String, String> {
-    let (w, h, rgb) = crate::tools::capture_screen_rgb()?;
+    let (w, h, rgb) = capture_screen_rgb()?;
     let path = std::env::temp_dir().join("igris-screen-verify.png");
     image::save_buffer(&path, &rgb, w, h, image::ColorType::Rgb8)
         .map_err(|e| format!("could not save screen capture: {e}"))?;
