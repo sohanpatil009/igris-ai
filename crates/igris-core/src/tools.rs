@@ -168,7 +168,9 @@ pub fn seed_registry() -> Registry {
         name: "calculate".to_string(),
         desc: "Perform arithmetic calculations: add, subtract, multiply, divide, pow, \
               sqrt, abs, modulo, round, sum, average, min, max. Use this tool whenever \
-              you need to compute a numeric result instead of guessing."
+              you need to compute a numeric result instead of guessing. Example: for \
+              '2 plus 2' call with {\"function\":\"add\",\"values\":[2,2]}. Always supply \
+              the `values` array for add/subtract/multiply/divide/sum/average/min/max."
             .to_string(),
         schema: json!({
             "type": "object",
@@ -1106,6 +1108,19 @@ pub fn seed_registry() -> Registry {
 /// the executable tools can never drift apart. Config-defined tools staged
 /// by `load_config_tools()` before this first use are folded in here
 /// (tests never call the loader, so test registries stay hermetic).
+/// Find the first Play button ref in a browser-rs accessibility snapshot.
+fn play_button_ref(snapshot: &str) -> Option<String> {
+    for (i, _) in snapshot.match_indices("[ref=") {
+        let line = snapshot[..i].rsplit('\n').next().unwrap_or("");
+        if line.contains("button \"Play\"") {
+            let rest = &snapshot[i + 5..];
+            let end = rest.find(']')?;
+            return Some(rest[..end].trim().to_string());
+        }
+    }
+    None
+}
+
 /// Register tools discovered from the MCP exes in `assets/mcp/`. Skipped in
 /// tests (and with MOON_MCP_SKIP=1) so unit tests stay hermetic and work on
 /// machines without the provisioned binaries.
@@ -1125,9 +1140,17 @@ fn register_mcp_tools(r: &mut Registry) {
                     let name = format!("mcp_{}_{}", server.replace('-', "_"), t.name);
                     let srv = server.to_string();
                     let tool = t.name.clone();
+                    /* browser-rs is stateful: a page id from navigate/new_page
+                     * must exist before snapshot/click/read. Without this hint
+                     * the model passes a URL as `page` and every call fails. */
+                    let hint = if server == "browser-rs" {
+                        "To simply open a URL or play a video, use `open_url` or `mcp_browser_open_and_click` (one step). For step-by-step control: call browser_new_page or browser_navigate (omit `page`) first to get a page id like 'p1'; then browser_snapshot(page='p1') for element refs; then browser_click(page='p1', ref/selector). Never pass a URL as the `page` argument. "
+                    } else {
+                        ""
+                    };
                     r.register(ToolDef {
                         name,
-                        desc: format!("[MCP {srv}] {}", t.description),
+                        desc: format!("[MCP {srv}] {hint}{}", t.description),
                         schema: t.schema,
                         gated: false,
                         plan: None,
@@ -1140,6 +1163,95 @@ fn register_mcp_tools(r: &mut Registry) {
             Err(e) => eprintln!("  mcp       : {server} unavailable ({e})"),
         }
     }
+    /* One-call convenience over the stateful browser-rs API: open a URL and
+     * optionally click an element, returning the page id for follow-ups. */
+    r.register(ToolDef {
+        name: "mcp_browser_open_and_click".to_string(),
+        desc: "Open a URL (or find one from a query) in a managed browser tab and \
+               click Play in one step. Best single-call choice for 'play this \
+               video/song on YouTube': pass `query` (e.g. 'Rehbara song youtube') \
+               and the tool finds the real video URL itself — NEVER invent a URL. \
+               Pass `url` only when the user gave an exact link. Returns the page \
+               id (e.g. p1) for follow-up browser_snapshot/browser_click calls."
+            .to_string(),
+        schema: json!({
+            "type": "object",
+            "properties": {
+                "url": {"type": "string", "description": "Exact URL to open (only when the user gave one)"},
+                "query": {"type": "string", "description": "What to find and play, e.g. 'Rehbara song youtube'. Resolves the real URL via web search."},
+                "selector": {"type": "string", "description": "Optional CSS selector of the element to click after load"}
+            }
+        }),
+        gated: false,
+        plan: None,
+        run: Arc::new(|args: &Value| {
+            let url = match args["url"].as_str() {
+                Some(u) if !u.is_empty() => u.to_string(),
+                _ => {
+                    let q = args["query"].as_str().ok_or(
+                        "Provide `query` (what to play) or `url` (an exact link)",
+                    )?;
+                    let found = crate::tools::registry().dispatch(
+                        "web_search", &json!({"query": q, "max_results": 5}),
+                    )?;
+                    let picked = found
+                        .split_whitespace()
+                        .find(|w| {
+                            w.starts_with("https://www.youtube.com/watch?v=")
+                                || w.starts_with("https://youtu.be/")
+                        })
+                        .or_else(|| {
+                            found.split_whitespace().find(|w| w.starts_with("https://"))
+                        })
+                        .ok_or_else(|| format!("no URL found for query '{q}'"))?;
+                    picked.trim_end_matches(|c: char| c == ')' || c == ',' || c == '.')
+                        .to_string()
+                }
+            };
+            let opened = crate::mcp::call_tool(
+                "browser-rs", "browser_new_page", json!({"url": url}),
+            )?;
+            let page = opened
+                .lines()
+                .next()
+                .and_then(|l| l.strip_prefix("page "))
+                .map(str::trim)
+                .ok_or_else(|| format!("no page id in browser_new_page result: {opened}"))?;
+            if let Some(selector) = args["selector"].as_str() {
+                let clicked = crate::mcp::call_tool(
+                    "browser-rs", "browser_click",
+                    json!({"page": page, "selector": selector}),
+                )?;
+                Ok(format!("page {page}\n{}", truncate_chars(&clicked, 400)))
+            } else {
+                /* Ads and autoplay shift the DOM between snapshot and click;
+                 * re-snapshot and retry with a fresh ref a few times. */
+                let mut played = false;
+                let mut snap = opened.clone();
+                for _ in 0..3 {
+                    let Some(r) = play_button_ref(&snap) else { break };
+                    match crate::mcp::call_tool(
+                        "browser-rs", "browser_click", json!({"page": page, "ref": r}),
+                    ) {
+                        Ok(_) => { played = true; break }
+                        Err(e) if e.contains("fresh ref") || e.contains("occluded") => {
+                            snap = crate::mcp::call_tool(
+                                "browser-rs", "browser_snapshot", json!({"page": page}),
+                            )?;
+                        }
+                        Err(e) => return Err(e),
+                    }
+                }
+                if played {
+                    Ok(format!("Playing video at {url} (page {page}, clicked Play)."))
+                } else {
+                    let mut summary: String = opened.chars().take(600).collect();
+                    summary.push_str("\n... (use browser_snapshot with this page id for element refs)");
+                    Ok(summary)
+                }
+            }
+        }),
+    });
 }
 
 pub fn registry() -> &'static Registry {

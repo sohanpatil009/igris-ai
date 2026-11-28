@@ -1632,6 +1632,9 @@ pub fn agent_turn(
         }
         if runnable.len() == 1 {
             let (i, call, sig) = &runnable[0];
+            if std::env::var("MOON_TRACE_TOOLS").is_ok() {
+                eprintln!("TRACE call {} args={}", call.name, call.arguments);
+            }
             let (result, phase) = registry.dispatch_classified(&call.name, &call.arguments);
             let (status, output) = match result {
                 Ok(out) => ("ok", out),

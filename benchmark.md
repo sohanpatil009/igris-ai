@@ -2004,3 +2004,64 @@ Totals:
 Space is not a constraint, so the extra ~35 MB for four MCP servers is
 negligible next to llama-server. RAM-wise the servers are cheap; the cost of
 adopting them remains the bridge code and re-verification, not memory.
+
+## Full 16-task suite on both models with MCP tools (2026-11-29)
+
+Ran the representative scenarios from this file through `igris-ai chat` for
+LFM3-Omni-2B and Qwen3.5-4B after the MCP shift (204 raw tools, 197 advertised
+after dedupe). `OK` means a tool chain completed and produced a final answer
+without an `Error:`/`gave up` marker.
+
+| # | Task | LFM3 | Qwen |
+|---:|---|:---:|:---:|
+| 1 | what time is it | OK | OK |
+| 2 | 2 plus 2 | OK | OK |
+| 3 | time + RAM | OK | OK |
+| 4 | Open Notepad | OK | OK |
+| 5 | Find README in D:\igris-ai | OK | OK |
+| 6 | Show structure of D:\igris-ai | OK | OK |
+| 7 | Search latest AI models | OK | OK |
+| 8 | How much RAM am I using? | OK | OK |
+| 9 | Remember exam on March 3rd | OK | OK |
+| 10 | When is my exam? | OK | OK |
+| 11 | MCP screen_size | OK | OK |
+| 12 | MCP list_allowed_directories | OK | OK |
+| 13 | MCP browser_status | OK | OK |
+| 14 | MCP clipboard_get | OK | OK |
+| 15 | play rehbara song on youtube | OK | OK |
+| 16 | Research latest STT models | OK | OK |
+
+**Result: 16/16 on LFM3, 16/16 on Qwen = 32/32 successful.**
+
+Mean latency: LFM3 ~4.0 s/task, Qwen ~5.1 s/task (research/web tasks dominate;
+direct MCP calls are 0.7–2.4 s).
+
+### Two failures found and fixed during this run
+
+1. LFM3 called `calculate` without the required `values` array. Fixed by
+   adding an explicit `{"function":"add","values":[2,2]}` example to the
+   tool description.
+2. LFM3 tried `browser_click` with a URL as `page`, then invented a bogus
+   `?v=Rehbara` URL and looped 10 rounds. browser-rs is stateful — it needs
+   `browser_new_page` → page id → snapshot → click. Fixed with a one-call
+   helper `mcp_browser_open_and_click`: accepts `query`, resolves the real
+   URL via `web_search`, opens the page, finds the Play ref, and re-snapshots
+   on stale-ref errors. Verified: `Playing video at
+   https://www.youtube.com/watch?v=iFCAweicf_o (page p1, clicked Play).`
+
+### Duplicate capabilities — which server wins
+
+Only seven canonical names overlap across servers. Dedupe registers in
+priority order and keeps the first:
+
+| Canonical tool | Winner | Skipped | Reason |
+|---|---|---|---|
+| `browser_close` | browser-rs | d3sk-mcp | full page-ownership model, richer browser suite |
+| `clipboard_get` | sys-mcp | d3sk-mcp | head-to-head: identical value, clearer output, 72-tool suite |
+| `clipboard_set` | sys-mcp | d3sk-mcp | same |
+| `mouse_click` | sys-mcp | d3sk-mcp | sys-mcp adds UIA/screen/OCR around raw mouse control |
+| `mouse_drag` | sys-mcp | d3sk-mcp | same |
+| `mouse_move` | sys-mcp | d3sk-mcp | same |
+| `mouse_scroll` | sys-mcp | d3sk-mcp | same |
+
+Net: 204 raw → 197 advertised. The helper adds one more tool (198).
