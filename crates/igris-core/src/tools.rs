@@ -252,8 +252,10 @@ fn register_mcp_tools(r: &mut Registry) {
         gated: false,
         plan: None,
         run: Arc::new(|args: &Value| {
-            let url = match args["url"].as_str() {
-                Some(u) if !u.is_empty() => u.to_string(),
+            /* Reuse the search tab for the video so a play request leaves
+             * ONE tab, not a DuckDuckGo tab plus a YouTube tab. */
+            let (url, reuse_page): (String, Option<String>) = match args["url"].as_str() {
+                Some(u) if !u.is_empty() => (u.to_string(), None),
                 _ => {
                     let q = args["query"].as_str().ok_or(
                         "Provide `query` (what to play) or `url` (an exact link)",
@@ -264,8 +266,6 @@ fn register_mcp_tools(r: &mut Registry) {
                             "This tool only plays browser videos; cannot handle '{q}'"
                         ));
                     }
-                    /* MCP-only: resolve the song through browser-rs itself,
-                     * not a built-in web_search tool. */
                     let search_url = format!(
                         "https://duckduckgo.com/html/?q={}+youtube", q.replace(' ', "+")
                     );
@@ -277,7 +277,8 @@ fn register_mcp_tools(r: &mut Registry) {
                         .next()
                         .and_then(|l| l.strip_prefix("page "))
                         .map(str::trim)
-                        .ok_or_else(|| "no search page id".to_string())?;
+                        .ok_or_else(|| "no search page id".to_string())?
+                        .to_string();
                     let text = crate::mcp::call_tool(
                         "browser-rs", "browser_get_visible_text",
                         json!({"page": sp, "maxLength": 20000}),
@@ -294,18 +295,26 @@ fn register_mcp_tools(r: &mut Registry) {
                             if v.len() == 11 { Some(v) } else { None }
                         })
                         .ok_or_else(|| format!("no YouTube video found for '{q}'"))?;
-                    format!("https://www.youtube.com/watch?v={id}")
+                    (format!("https://www.youtube.com/watch?v={id}"), Some(sp))
                 }
             };
-            let opened = crate::mcp::call_tool(
-                "browser-rs", "browser_new_page", json!({"url": url}),
-            )?;
-            let page = opened
-                .lines()
-                .next()
-                .and_then(|l| l.strip_prefix("page "))
-                .map(str::trim)
-                .ok_or_else(|| format!("no page id in browser_new_page result: {opened}"))?;
+            let opened = match &reuse_page {
+                Some(p) => crate::mcp::call_tool(
+                    "browser-rs", "browser_navigate", json!({"page": p, "url": url}),
+                )?,
+                None => crate::mcp::call_tool(
+                    "browser-rs", "browser_new_page", json!({"url": url}),
+                )?,
+            };
+            let page = reuse_page.unwrap_or_else(|| {
+                opened
+                    .lines()
+                    .next()
+                    .and_then(|l| l.strip_prefix("page "))
+                    .map(str::trim)
+                    .unwrap_or("p1")
+                    .to_string()
+            });
             if let Some(selector) = args["selector"].as_str() {
                 let clicked = crate::mcp::call_tool(
                     "browser-rs", "browser_click",

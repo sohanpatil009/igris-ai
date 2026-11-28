@@ -2182,3 +2182,13 @@ All 12 were real completions: time via shell, RAM via `system_stats`, Notepad
 via `app_launch`, media keys, URL navigation, YouTube play, README find/read,
 dir listing, screen size and screenshot. Qwen needed 7 rounds for "Pause music"
 but still completed. Tests remain 377 passed / 0 failed / 1 ignored.
+
+### Play task tab cleanup (2026-11-29)
+
+Observed behavior: the play helper opened a DuckDuckGo search tab and then a
+**second** tab for the video, leaving both open (earlier `example.com` tests
+added a third). Fixed by reusing the search page — `browser_navigate(page=p1,
+url=<video>)` instead of `browser_new_page` — so a play request now leaves
+exactly one tab. Verified with a direct MCP probe: `browser_pages` returned a
+single page `p1  "Rehbara - YouTube"`. App-level rerun: `mcp_browser_play_video`
+→ "Playing the Rehbara song on YouTube." (8.4 s).
