@@ -1975,3 +1975,32 @@ These exes are separate processes (10–25 MB RSS each) with their own tokio
 runtimes; IGRIS's 49 in-process tools cost 0 MB extra. The capability gain is
 real and the protocol overhead is negligible - the remaining cost of adopting
 them is the client/bridge layer and re-verifying each tool, not speed.
+
+### Total RAM with everything running (2026-11-29)
+
+Measured on this machine (Windows working-set RSS; "private" is committed
+memory, which is the better estimate of physical RAM added):
+
+| Component | RSS | Private |
+|---|---:|---:|
+| IGRIS `chat` (idle) | 12.5 MB | 5.6 MB |
+| IGRIS `assist --hotkey` (STT + TTS + LLM client) | 206.4 MB | 189.5 MB |
+| piper.exe (standalone TTS engine) | 9.9 MB | 1.2 MB |
+| llama-server with Qwen3.5-4B loaded | 2618.8 MB | 3989 MB |
+| browser-rs MCP (idle) | 6.7 MB | 2.1 MB |
+| d3sk-mcp (idle) | 8.1 MB | 2.2 MB |
+| sys-mcp (idle) | 13.0 MB | 8.6 MB |
+| filesystem-mcp Go (idle) | 7.4 MB | 11.9 MB |
+
+Totals:
+
+- **All four MCP servers idle: ~35 MB RSS** (~25 MB private).
+- **Full voice stack + all MCP servers: ~2.87 GB RSS** (~4.2 GB committed),
+  of which llama-server dominates.
+- **Chat-only (no STT/TTS) + MCP servers: ~2.67 GB RSS.**
+- **GPU VRAM with Qwen3.5-4B: 3185 MiB used of 6141 MiB** (model + 8k KV
+  cache). With LFM3-Omni-2B the model portion is ~1 GB instead of ~2.5 GB.
+
+Space is not a constraint, so the extra ~35 MB for four MCP servers is
+negligible next to llama-server. RAM-wise the servers are cheap; the cost of
+adopting them remains the bridge code and re-verification, not memory.
