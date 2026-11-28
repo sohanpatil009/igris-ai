@@ -1110,10 +1110,18 @@ pub fn seed_registry() -> Registry {
 /// tests (and with MOON_MCP_SKIP=1) so unit tests stay hermetic and work on
 /// machines without the provisioned binaries.
 fn register_mcp_tools(r: &mut Registry) {
-    for server in ["browser-rs", "d3sk-mcp", "sys-mcp", "filesystem-mcp"] {
+    /* Servers can expose the same capability (clipboard_get in d3sk and
+     * sys-mcp, browser_click in both browser servers, file reads in two).
+     * Register in priority order and keep the FIRST tool with a given name,
+     * so IGRIS advertises one authoritative tool per capability. */
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for server in ["browser-rs", "sys-mcp", "filesystem-mcp", "d3sk-mcp"] {
         match crate::mcp::connect_server(server) {
             Ok(tools) => {
                 for t in tools {
+                    if !seen.insert(t.name.clone()) {
+                        continue; // duplicate capability from a lower-priority server
+                    }
                     let name = format!("mcp_{}_{}", server.replace('-', "_"), t.name);
                     let srv = server.to_string();
                     let tool = t.name.clone();
