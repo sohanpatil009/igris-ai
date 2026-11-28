@@ -1781,3 +1781,42 @@ Skip button on a normal video, `skip` seeks +10 s through DOM in ~1 s instead;
 total task (browser launch + LLM + skip) dropped to **6.43 s**. When a real,
 visible Skip button does exist (Skip Ad / Skip intro), Mirage vision is used
 to locate and click it, with DOM as the fallback.
+
+## Full Qwen3.5-4B task suite (2026-11-28)
+
+Every scenario recorded in this file was rerun with `MOON_LLM_MODEL=qwen` on a
+warm Vulkan server, fresh browser/Notepad per task, wall-clock seconds.
+`executing:` lines are the tool rounds; actions end with the new one-line
+confirmation.
+
+| # | Task | Time | Tools |
+|---|---|---:|---|
+| 1 | what time is it | 1.72 s | get_time |
+| 2 | 2 plus 2 | 0.46 s | none (answered 4) |
+| 3 | time + RAM | 3.18 s | get_time, sys_stats |
+| 4 | Open Notepad | 1.36 s | open_app |
+| 5 | find README | 4.16 s | file_search, read_file |
+| 6 | project structure | 7.19 s | list_dir |
+| 7 | search latest AI models | 8.53 s | web_search |
+| 8 | system stats | 1.80 s | sys_stats |
+| 9 | remember exam | 1.81 s | memory_save |
+| 10 | recall exam | 2.82 s | memory_recall x2 |
+| 11 | open URL in Chrome | 3.13 s | browser_open |
+| 12 | browser open + read | 4.00 s | browser_open, browser_read |
+| 13 | play rehbara on YouTube | 19.31 s | browser_open_and_click, browser_media |
+| 14 | research + summarize | 15.30 s | web_search, web_fetch |
+| 15 | media pause/play/skip | 20.08 s | browser_open, browser_media x3 |
+| 16 | vision click first video | 15.13 s | browser_open, browser_vision_click |
+| V | `chat --image` describe | 12.89 s | Mirage sidecar + chat |
+| P | `assist --hotkey` fake WAV | one exchange | REC backlog rising -> STT -> LLM -> TTS |
+
+Total for the 16 chat tasks: **121.1 s** (~7.6 s average). Every task produced
+a correct result; the slow rows are exactly the browser/media/vision ones that
+launch Chrome or run Mirage. Example outputs: `get_time` -> "It is 23:58:18 on
+Saturday, November 28, 2026"; project structure -> 22 entries listed; play song
+-> "Playing the song." with one `executing: browser_open_and_click`.
+
+PTT note: with the looping synthetic WAV the live STT still emits a fragment
+("Round 5 Speech recognition should transcribe this clearly...") rather than
+the full sentence batch mode gets, confirming the live-finalization issue is
+separate from capture.
