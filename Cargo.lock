@@ -2276,7 +2276,9 @@ name = "igris-vendor"
 version = "0.1.0"
 dependencies = [
  "rust-mcp-filesystem",
+ "serde_json",
  "sys-mcp",
+ "tokio",
 ]
 
 [[package]]
