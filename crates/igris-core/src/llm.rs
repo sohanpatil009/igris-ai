@@ -40,7 +40,7 @@ use std::time::{Duration, Instant};
 const LLAMA_GPU_EXE: &str = "llama-cpp/vulkan/llama-server.exe";
 const LLAMA_CPU_EXE: &str = "llama-cpp/cpu/llama-server.exe";
 const PORT: u16 = 8081;
-const CTX_TOKENS: i64 = 16384;
+const CTX_TOKENS: i64 = 10240;
 /// Liquid's recommended sampling defaults for general use.
 const TEMPERATURE: f64 = 0.1;
 const TOP_K: i64 = 50;

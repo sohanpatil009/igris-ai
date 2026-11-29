@@ -2324,3 +2324,17 @@ Measured with LFM3-1.7B (16k context):
 
 Prompt after adding both helpers: 2,205 tokens (still far below the 16k
 context). 377 tests pass. Not pushed.
+
+
+## 10k context, full GPU offload (2026-11-29)
+
+CTX_TOKENS set to 10,240. Runtime still passes `-ngl 99` (every layer on the
+GPU), so the model weights AND the KV cache both live in VRAM.
+
+- VRAM used: **1,387 MiB** (was 1,528 MiB at 16k, 1,912 MiB at 32k).
+- llama-server RSS: 1,263 MB / private 1,631 MB.
+- Focused 12-prompt suite at 10k: **12/12 on LFM3-1.7B, 12/12 on Qwen**.
+- Prompt is 2,205 tokens, leaving ~8k tokens for history and tool results.
+- Full stack RAM: MCP 35 MB + app 206 MB + piper 111 MB + llama-server
+  1,263 MB = ~1.6 GB; with Chrome ~2.6 GB of an 8 GB laptop.
+- 377 tests pass. Not pushed.
