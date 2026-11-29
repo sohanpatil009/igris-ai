@@ -2254,8 +2254,16 @@ fn try_start(backend: Backend) -> Result<Option<String>, String> {
         args.push("--swa-full".into());
     }
     if backend == Backend::Gpu {
+        /* Offload every layer by default. MOON_GPU_LAYERS lets a small GPU
+         * (e.g. 2 GB MX350) keep some layers in RAM if VRAM allocation
+         * fails; 0 disables offload without switching to the CPU build. */
+        let layers = std::env::var("MOON_GPU_LAYERS")
+            .ok()
+            .and_then(|v| v.trim().parse::<i64>().ok())
+            .filter(|n| *n >= 0)
+            .unwrap_or(99);
         args.push("-ngl".into());
-        args.push("99".into()); /* offload every layer (Vulkan) */
+        args.push(layers.to_string());
     }
     /* The server's stderr (startup log; the Vulkan build's failure
      * reasons only appear there) is captured to a file that the poll

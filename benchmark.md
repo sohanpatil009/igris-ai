@@ -2338,3 +2338,21 @@ GPU), so the model weights AND the KV cache both live in VRAM.
 - Full stack RAM: MCP 35 MB + app 206 MB + piper 111 MB + llama-server
   1,263 MB = ~1.6 GB; with Chrome ~2.6 GB of an 8 GB laptop.
 - 377 tests pass. Not pushed.
+
+
+## MOON_GPU_LAYERS safety knob (2026-11-29)
+
+Added `MOON_GPU_LAYERS` to override the hardcoded `-ngl 99` without
+recompiling. Default stays 99 (whole model + KV on GPU). Verified on the
+10k-context LFM3-1.7B build:
+
+| Setting | VRAM | Real task |
+|---|---:|---|
+| default (-ngl 99) | 1,387 MiB | works |
+| `MOON_GPU_LAYERS=16` | 988 MiB | "what time is it" works via shell |
+
+For a 2 GB MX350: try the default first; if Chrome/display memory causes an
+allocation failure, set `MOON_GPU_LAYERS=16` (or lower) to keep ~400 MiB more
+VRAM free. 0 keeps the Vulkan build but puts all layers in system RAM.
+
+377 tests pass. Not pushed.
