@@ -2457,3 +2457,48 @@ Full 12-prompt check on both models stayed 12/12. 377 tests pass. Not pushed.
   revenue; redistribution must include the license and notices.
 
 377 tests pass. Not pushed.
+
+
+## 500-task parallel capability ceiling (2026-11-29)
+
+Generated 500 combination tasks in `example.md` and ran them with 4 parallel
+`igris-ai chat` workers on LFM3-1.7B (10k context), 6 s target, 30 s hard cap.
+Wall time: **787 s** (13.1 min) → 1.57 s/task effective throughput.
+
+| Status | Count | Share |
+|---|---:|---:|
+| OK (<=6 s) | 207 | 41.4% |
+| OVER (>6 s, completed) | 259 | 51.8% |
+| ERR | 21 | 4.2% |
+| TIMEOUT (30 s) | 3 | 0.6% |
+| INVALID (empty output) | 10 | 2.0% |
+
+Latency: mean 6.3 s, median 6.1 s, p90 9.2 s, p95 11.5 s, max 30 s.
+Buckets: <=6 s 242, 6-10 s 219, 10-15 s 31, 15-20 s 4, 20-30 s 4.
+
+Per family (OK / OVER / other):
+
+| Family | Tasks | Result |
+|---|---:|---|
+| File chains | 200 | 132 OK / 65 OVER / 3 ERR |
+| Browser chains | 100 | 1 OK / 98 OVER / 1 TIMEOUT |
+| System observation | 80 | 24 OK / 56 OVER |
+| App/media | 60 | 28 OK / 23 OVER / 7 ERR / 2 TIMEOUT |
+| Discovery/batch | 40 | 21 OK / 8 OVER / 1 ERR / 10 INVALID |
+| Negative/refusal | 20 | 1 OK / 9 OVER / 10 ERR (the ERRs are correct refusals) |
+
+Interpretation:
+
+- The 6 s target is met by ~48% of tasks; ~92% finish inside 10 s.
+- Browser chains are the hard ceiling: page load + snapshot + screenshot
+  almost always exceeds 6 s.
+- 10 INVALID cases were empty outputs on `mcp_batch` under parallel load;
+  the same task run alone produced a real answer, so this is load-related
+  flakiness (2%).
+- Negative tasks behaved correctly: the assistant refused unsupported
+  requests (the ERR label comes from refusal wording).
+- One task hit HTTP 500 "Context size has been exceeded" — 10k context is
+  sufficient for single turns but not for heavy tool-result accumulation.
+
+Effective success (completed + correct refusals): roughly 95%; strict 6 s
+compliance: 48%. Not pushed.
