@@ -2286,3 +2286,21 @@ files, and a real browser page containing an input and a `<select>`.
 So all 26 "failures" were audit-harness artifacts, not MCP bugs. Prompt after
 the extra ref hint: 1,983 tokens (was 1,975). 200 tools registered, 377 tests
 pass. Not pushed.
+
+
+## LFM3-1.7B (1.0 GB GGUF) at 16k context (2026-11-29)
+
+Switched the `lfm3` profile from LFM3-Omni-2B to
+`LFM3-1.7B-Q4_K_M.gguf` (1,048.7 MB) and lowered CTX_TOKENS from 32k to
+16k now that the focused prompt is only ~2k tokens.
+
+- Focused 12-prompt suite: **12/12 OK on LFM3-1.7B** (LFM3 total 27.7 s,
+  average 2.3 s/task). Qwen also stayed 12/12.
+- VRAM: **1,528 MiB** at 16k (was 1,912 MiB for the 1.7B at 32k and
+  1,909 MiB for Omni-2B at 32k).
+- llama-server RSS: 1,272 MB / private 1,782 MB.
+- Total idle stack (MCP 35 MB + app 206 MB + piper 111 MB + model 1,272 MB)
+  is about **1.6 GB system RAM**, with ~500 MiB VRAM headroom on a 2 GB GPU.
+
+Tests: 377 passed / 0 failed / 1 ignored (profile-pinned test updated to
+the new GGUF filename). Not pushed.

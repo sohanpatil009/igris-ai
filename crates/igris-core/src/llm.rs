@@ -40,7 +40,7 @@ use std::time::{Duration, Instant};
 const LLAMA_GPU_EXE: &str = "llama-cpp/vulkan/llama-server.exe";
 const LLAMA_CPU_EXE: &str = "llama-cpp/cpu/llama-server.exe";
 const PORT: u16 = 8081;
-const CTX_TOKENS: i64 = 32768;
+const CTX_TOKENS: i64 = 16384;
 /// Liquid's recommended sampling defaults for general use.
 const TEMPERATURE: f64 = 0.1;
 const TOP_K: i64 = 50;
@@ -77,8 +77,8 @@ struct ModelProfile {
 const PROFILES: &[ModelProfile] = &[
     ModelProfile {
         key: "lfm3",
-        gguf: "llama-cpp/models/LFM3-Omni-2B-Q4_K_M.gguf",
-        label: "LFM3-Omni-2B",
+        gguf: "llama-cpp/models/LFM3-1.7B-Q4_K_M.gguf",
+        label: "LFM3-1.7B",
         style: PromptStyle::Lfm3,
         swa_full: true,
     },
@@ -3032,7 +3032,7 @@ Destructive actions: if a tool result asks for confirmation, describe what will 
         let lfm3 = profile_for_key("LFM3").unwrap();
         assert_eq!(lfm3.style, PromptStyle::Lfm3);
         assert!(lfm3.swa_full);
-        assert_eq!(model_id_from_gguf(lfm3.gguf), "lfm3-omni-2b-q4_k_m.gguf");
+        assert_eq!(model_id_from_gguf(lfm3.gguf), "lfm3-1.7b-q4_k_m.gguf");
         for key in ["qwen", "QWEN3-5", " qwen "] {
             let q = profile_for_key(key).unwrap();
             assert_eq!(q.style, PromptStyle::Qwen35);
