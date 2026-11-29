@@ -353,7 +353,7 @@ pub fn system_prompt_with_tools(base: &str, tools_on: bool, user_hint: &str) -> 
          * so the model needs an explicit intent -> family map; otherwise it
          * reaches for the one tool whose description looks like "action". */
         s.push_str("\n\n## Tool routing (MCP only)\n\
-- Open a local app (Notepad, Chrome, VS Code) -> mcp_d3sk_mcp_app_launch or mcp_sys_mcp_process_start. Not a browser tool.\n\
+- Open a local app (Notepad, Chrome, VS Code) -> mcp_d3sk_mcp_app_launch or mcp_sys_mcp_process_start. Not a browser tool.\n- Open an app AND close it in one request -> mcp_app_open_close.\n- Close a running app -> mcp_app_close (d3sk app_close is broken).\n\
 - Pause/play/skip music or volume -> mcp_d3sk_mcp_key_press or mcp_sys_mcp_keyboard_press with MediaPlayPause / MediaNextTrack / VolumeUp. Not a browser tool.\n\
 - Current time -> mcp_d3sk_mcp_shell (cmd='Get-Date') or mcp_sys_mcp_shell_exec. No clock tool.\n\
 - Simple arithmetic (e.g. 2 plus 2) -> answer directly from knowledge; do NOT call a tool.\n\

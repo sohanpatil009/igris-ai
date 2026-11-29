@@ -284,7 +284,7 @@ fn discover(names: &[String]) {
 /// Tools advertised without a search round-trip. Kept deliberately short:
 /// these cover the common voice tasks and the two "meta" tools.
 const ALWAYS_ON: &[&str] = &[
-    "tool_search", "mcp_batch",
+    "tool_search", "mcp_batch", "mcp_app_open_close", "mcp_app_close",
     "mcp_browser_play_video", "mcp_d3sk_mcp_app_launch",
     "mcp_filesystem_mcp_list_directory", "mcp_filesystem_mcp_read_file",
     "mcp_sys_mcp_system_info", "mcp_sys_mcp_shell_exec",
@@ -503,6 +503,77 @@ fn register_mcp_tools(r: &mut Registry) {
                 out.push(format!("{tool}: {}", truncate_chars(&result.unwrap_or_else(|e| e), 700)));
             }
             Ok(out.join("\n---\n"))
+        }),
+    });
+
+    /* d3sk app_close replies E404 for every PID; resolve the real window
+     * PID with sys-mcp and kill it there instead. */
+    r.register(ToolDef {
+        name: "mcp_app_close".to_string(),
+        desc: "Close a running app by name. Use for 'close Notepad', 'close \
+               Chrome'. Pass `app` (e.g. 'notepad')."
+            .to_string(),
+        schema: json!({
+            "type": "object",
+            "properties": {
+                "app": {"type": "string", "description": "App name to close, e.g. 'notepad'"}
+            },
+            "required": ["app"]
+        }),
+        gated: false,
+        plan: None,
+        run: Arc::new(|args: &Value| {
+            let app = args["app"].as_str().ok_or("Missing required parameter: app")?;
+            let found = crate::mcp::call_tool(
+                "sys-mcp", "window_find", json!({"query": app}),
+            )?;
+            let pos = found.find('[').ok_or("no running window found for app")?;
+            let windows: Value = serde_json::from_str(&found[pos..])
+                .map_err(|e| format!("window_find parse: {e}"))?;
+            let pid = windows[0]["process_id"].as_u64().ok_or("no process id")?;
+            let killed = crate::mcp::call_tool(
+                "sys-mcp", "process_kill", json!({"pid": pid, "confirm": true}),
+            )?;
+            Ok(format!("Closed {app} (pid {pid}): {killed}"))
+        }),
+    });
+
+    /* Single-call open+close for the common "open X then close it" voice
+     * test: two MCP RPCs without a round-trip through the model. */
+    r.register(ToolDef {
+        name: "mcp_app_open_close".to_string(),
+        desc: "Open a local app and immediately close it in ONE step. Use for \
+               'open Notepad and then close it'. Pass `app` (e.g. 'notepad')."
+            .to_string(),
+        schema: json!({
+            "type": "object",
+            "properties": {
+                "app": {"type": "string", "description": "App name or exe, e.g. 'notepad'"}
+            },
+            "required": ["app"]
+        }),
+        gated: false,
+        plan: None,
+        run: Arc::new(|args: &Value| {
+            let app = args["app"].as_str().ok_or("Missing required parameter: app")?;
+            let _launched = crate::mcp::call_tool(
+                "d3sk-mcp", "app_launch", json!({"command": app}),
+            )?;
+            /* d3sk app_launch returns a launcher PID, not the app's real PID,
+             * and d3sk app_close always replies E404. Find the real window
+             * and kill it through sys-mcp instead. */
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            let found = crate::mcp::call_tool(
+                "sys-mcp", "window_find", json!({"query": app}),
+            )?;
+            let pos = found.find('[').ok_or("no window found for app")?;
+            let windows: Value = serde_json::from_str(&found[pos..])
+                .map_err(|e| format!("window_find parse: {e}"))?;
+            let pid = windows[0]["process_id"].as_u64().ok_or("no process id")?;
+            let killed = crate::mcp::call_tool(
+                "sys-mcp", "process_kill", json!({"pid": pid, "confirm": true}),
+            )?;
+            Ok(format!("Opened and closed {app} (pid {pid}): {killed}"))
         }),
     });
 

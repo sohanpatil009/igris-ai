@@ -2304,3 +2304,23 @@ Switched the `lfm3` profile from LFM3-Omni-2B to
 
 Tests: 377 passed / 0 failed / 1 ignored (profile-pinned test updated to
 the new GGUF filename). Not pushed.
+
+
+## App open/close helpers (2026-11-29)
+
+- d3sk `app_close` is broken upstream: it returns `E404` for every PID.
+- d3sk `app_launch` returns a launcher PID, not the app's real PID.
+- sys-mcp `window_find` returns the real `process_id`, and sys-mcp
+  `process_kill` works. Added two small MCP-only helper tools:
+  `mcp_app_close(app)` and `mcp_app_open_close(app)` which resolve the real
+  PID via window_find and kill via process_kill.
+
+Measured with LFM3-1.7B (16k context):
+
+| Request | Tools used | Time | Result |
+|---|---|---:|---|
+| "Open Notepad and then close it" | mcp_app_open_close | 1.1-1.5 s | notepad_procs = 0 |
+| "Open Notepad" then "Close Notepad" | app_launch, mcp_app_close | 1.2 s / 0.7 s | 1 -> 0 |
+
+Prompt after adding both helpers: 2,205 tokens (still far below the 16k
+context). 377 tests pass. Not pushed.
