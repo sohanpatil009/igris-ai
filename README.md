@@ -55,6 +55,14 @@ Only these two models ship. The other GGUFs tested during provisioning were
 removed: they were either broken (gibberish, reasoning loops, plain-text
 tool calls) or unreliable as agents — see `benchmark.md`.
 
+## Persona
+
+The assistant identifies as **IGRIS**, a loyal shadow knight: calm,
+disciplined, terse and protective. Replies are short knight-style reports;
+"my lord" is used sparingly, not on every line. This is an original persona
+archetype — no dialogue is copied from any licensed character. It lives in
+`VOICE_SYSTEM_PROMPT` / `SYSTEM_PROMPT` in `crates/igris-core/src/llm.rs`.
+
 ## MCP-only tool layer
 
 IGRIS has **no built-in tools**. All capabilities come from four local MCP
