@@ -2435,3 +2435,25 @@ d3sk `key_press` is no longer advertised for media tasks.
 Verified through the agent: Open Chrome 1.0 s (`mcp_open_app`), Pause music
 1.5 s (`mcp_sys_mcp_keyboard_press`), Skip this song 0.7 s (same tool).
 Full 12-prompt check on both models stayed 12/12. 377 tests pass. Not pushed.
+
+
+## First-run LFM3 model download (2026-11-29)
+
+- Official source found: `LiquidAI/LFM3-1.7B-GGUF`, file
+  `LFM3-1.7B-Q4_K_M.gguf`, 1,099,627,808 bytes, SHA256
+  `3793e1e6e2266919d6e015287221b41100175a98eddaba92e111aed3b05c93c4`.
+  The local 1,048.69 MB copy matches exactly.
+- Added `scripts/download_lfm3.ps1`: skips if size+hash match, otherwise
+  downloads with curl (fallback Invoke-WebRequest), verifies size and SHA256,
+  removes bad partials, and saves the LICENSE text.
+- `igris-cli` now calls it on startup when the GGUF is missing
+  (`MOON_SKIP_MODEL_DOWNLOAD=1` disables for offline/CI).
+- Verified: script reports "already present ... sha256 verified" and saved
+  `LFM3-LICENSE.txt` (10,574 bytes).
+- NVFP4 note: `LFM3-1.7B-NVFP4.gguf` (1,280,019,776 bytes) needs Blackwell
+  FP4 tensor cores (RTX 50 / DGX Spark). The MX350 target has no FP4 support,
+  so Q4_K_M remains the correct quant for this project.
+- License: LFM Open License v1.0 — commercial use only below $10M annual
+  revenue; redistribution must include the license and notices.
+
+377 tests pass. Not pushed.

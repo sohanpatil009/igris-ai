@@ -53,7 +53,35 @@ fn wer(reference: &str, hypothesis: &str) -> f64 {
     dp_prev[b.len()] as f64 / a.len() as f64
 }
 
+/// First-run provisioning for the default local LLM. The GGUF is ~1.0 GB
+/// and gitignored, so a fresh checkout downloads it (with SHA256 check)
+/// before any command needs llama-server. Set MOON_SKIP_MODEL_DOWNLOAD=1
+/// in offline/CI environments that provide the model themselves.
+fn ensure_llm_model() -> Result<(), Box<dyn std::error::Error>> {
+    let gguf = paths::asset("llama-cpp/models/LFM3-1.7B-Q4_K_M.gguf");
+    if gguf.is_file() || std::env::var_os("MOON_SKIP_MODEL_DOWNLOAD").is_some() {
+        return Ok(());
+    }
+    let script = paths::asset_root()
+        .parent()
+        .ok_or("cannot locate workspace root")?
+        .join("scripts\\download_lfm3.ps1");
+    if !script.is_file() {
+        return Err(format!("model missing and downloader not found: {}", script.display()).into());
+    }
+    println!("  model     : LFM3-1.7B GGUF not found; downloading on first run...");
+    let status = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+               &script.to_string_lossy()])
+        .status()?;
+    if !status.success() {
+        return Err("LFM3 model download failed; see the messages above".into());
+    }
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    ensure_llm_model()?;
     /* Config-defined tools must be staged before the first registry use
      * (the registry is built lazily at first prompt/dispatch); a broken
      * tools.toml is reported and ignored, never fatal. */

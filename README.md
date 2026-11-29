@@ -37,8 +37,16 @@ no code change is needed to switch:
 
 | `MOON_LLM_MODEL` | GGUF | Notes |
 |---|---|---|
-| `lfm3` (default) | `LFM3-Omni-2B-Q4_K_M.gguf` | LFM3 ChatML dialect; `--swa-full` for its sliding-window layers |
+| `lfm3` (default) | `LFM3-1.7B-Q4_K_M.gguf` (~1.0 GB) | LFM3 ChatML dialect; `--swa-full`; auto-downloaded on first run |
 | `qwen` | `qwen3-5-4B-Q4_K_M.gguf` | Qwen3.5-4B (~2.5 GB); its own ChatML/thinking prefix, no SWA flag |
+
+The default GGUF is gitignored. On first run `igris-ai` invokes
+`scripts/download_lfm3.ps1`, which downloads the official
+`LiquidAI/LFM3-1.7B-GGUF` Q4_K_M file, checks its size and SHA256, and saves
+the LFM Open License v1.0 to `assets/llama-cpp/models/LFM3-LICENSE.txt`.
+Set `MOON_SKIP_MODEL_DOWNLOAD=1` for offline installs that provide the model.
+Commercial use of LFM3 requires staying under Liquid AI's $10M revenue
+threshold — include the license text when distributing.
 
 Only these two models ship. The other GGUFs tested during provisioning were
 removed: they were either broken (gibberish, reasoning loops, plain-text
@@ -232,8 +240,10 @@ mishear). The same global **CTRL+SPACE** hook as the `hotkey` command drives it
 from any application. During a hold, audio is captured and the partial text is
 prefilled into the LLM (keeping its prompt cache warm), but **nothing is
 answered yet**. Release the keys and only the audio captured during the hold is
-finalized and answered, one turn per heard sentence. Pressing the keys again
-while a reply is still streaming cuts it short at once (barge-in) and starts
+finalized and answered as **one turn for the entire hold**, even if speech recognition
+splits it into several sentences. Later constraints (for example, "do not overwrite")
+reach the agent before it starts executing any part of the request. Pressing the keys again
+while a reply is being generated cuts it short (barge-in) and starts
 the next hold. Pressed keys are only matched on **physical** key events
 (injected ones are ignored). Quit mid-hold with Ctrl+C and the remaining
 transcript is printed instead of answered.
@@ -247,6 +257,26 @@ microphone through the same gate:
 $env:MOON_FAKE_HOTKEY = "1"; $env:MOON_PTT_WAV = "speech16.wav"
 cargo run --release -- assist --hotkey
 ```
+
+With tools enabled, generated prose is held until the round is checked. Tool-call
+preambles and detected unsupported completion claims are not displayed or spoken.
+This adds latency before the first spoken sentence; it does not verify every factual
+claim or guarantee correct multi-step planning. Missing information may still require
+a clarification. Confirmation-gated actions continue to require a later user turn.
+
+For a repeatable Windows smoke test without headphones or a microphone:
+
+```bash
+cargo build
+python scripts/hotkey_smoke.py "Read the README. List the workspace crate names."
+```
+
+The script synthesizes speech, feeds it through `MOON_PTT_WAV`, drives simulated
+press/release events, and asserts **one hold → one assistant exchange**. It runs
+real tools, so use only commands you intend to execute. The full log is saved to
+`target/hotkey-smoke.log`. The count assertion checks turn boundaries, not task
+correctness: inspect tool results and any output files separately. Physical microphone
+capture, the global keyboard hook and TTS playback are not covered by this test.
 
 ## Text-to-speech (piper)
 
