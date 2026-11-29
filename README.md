@@ -7,14 +7,17 @@ Rust test harness for checking **Moonshine Small (streaming)** and **Moonshine M
 ```
 igris-ai/
 ├── crates/
-│   ├── igris-core/   # agent core lib: STT, LLM, TTS, toolparse, tools, assist, live, hotkey
+│   ├── igris-core/   # agent core: STT, LLM, TTS, toolparse, MCP client, agent loop
 │   └── igris-cli/    # reference terminal front-end (binary keeps the name igris-ai)
 ├── assets/           # gitignored runtime assets (provisioned once, reused forever)
-│   ├── llama-cpp/    # vulkan/ + cpu/ llama-server builds, models/ {LFM3-Omni-2B,Qwen3.5-4B} GGUFs
+│   ├── llama-cpp/    # vulkan/ + cpu/ llama-server builds; models/ LFM3 + Qwen GGUFs
+│   ├── mcp/          # four MCP server exes: browser-rs, d3sk, sys, filesystem
 │   ├── piper/        # piper.exe + espeak-ng-data
 │   ├── tts/          # piper voice files (downloaded on first use)
 │   └── stt/          # small-streaming/, medium-streaming/ Moonshine models
-└── zeroclaw/         # vendored reference code (read-only, not part of the build)
+├── scripts/          # provisioning + benchmark helpers (download_lfm3.ps1, ...)
+├── benchmark.md      # all measured runs, including the 500-task ceiling
+└── example.md        # 500 generated combination tasks over the MCP tools
 ```
 
 Asset paths resolve through `igris-core::paths::asset` — CWD-independent
@@ -51,6 +54,34 @@ threshold — include the license text when distributing.
 Only these two models ship. The other GGUFs tested during provisioning were
 removed: they were either broken (gibberish, reasoning loops, plain-text
 tool calls) or unreliable as agents — see `benchmark.md`.
+
+## MCP-only tool layer
+
+IGRIS has **no built-in tools**. All capabilities come from four local MCP
+servers spawned over stdio JSON-RPC (`igris-core/src/mcp.rs`) and discovered
+through `tools/list`:
+
+| Server | Tools | License | Role |
+|---|---:|---|---|
+| browser-rs | 68 | Apache-2.0 | CDP browser control, snapshots, cookies, network, iframes |
+| sys-mcp | 72 | MIT | accessibility, OCR, screen, window/process/service, shell |
+| d3sk-mcp | 47 | MIT | app launch/close, clipboard, mouse/keyboard, files |
+| filesystem-mcp | 17 | Go binary, external only | file read/write/regex/multi-file edits |
+
+Duplicates are resolved by priority (browser-rs → sys-mcp → filesystem →
+d3sk), leaving one authoritative tool per capability. Extra helpers wrap
+common chains: `mcp_browser_play_video`, `mcp_browser_inspect` (open + text +
+find + screenshot in one call), `mcp_batch` (several MCP calls in one step),
+`mcp_open_app`, `mcp_app_close`, `mcp_recycle_list` / `mcp_empty_recycle_bin`.
+
+All 198 MCP definitions stay in a catalog outside the prompt. Only ~10
+always-on tools plus a category slice are advertised; `tool_search` discovers
+more on demand. This kept the system prompt at ~2.2k tokens instead of ~16k.
+
+`winvision-mcp.exe` and `filesystem-mcp.exe` are unlicensed external binaries —
+do not ship them in a commercial product; use the MIT sys/d3sk file tools or
+obtain a license. LFM3 is licensed under LFM Open License v1.0 ($10M revenue
+cap for commercial use); include `LFM3-LICENSE.txt` with any distribution.
 
 ```powershell
 $env:MOON_LLM_MODEL = 'qwen'
@@ -385,41 +416,14 @@ quits.
 - `Transcriber::transcribe` is synchronous/CPU-bound; in async apps offload with `tokio::task::spawn_blocking`.
 - Both models ship on-device; no data leaves the machine once downloaded.
 
-## Agent web tools with provenance (P3)
+## Web access and provenance
 
-The chat/assist agent reads the public web through three tools in
-`crates/igris-core/src/tools/web.rs`: `web_search` (DuckDuckGo "lite"
-HTML backend, no API key), `web_fetch` (size-capped page reader, HTML
-converted to plain text) and `download_file` (streamed save into the
-user's Downloads folder only). Every HTTP hop runs through a hardened
-ureq agent whose resolver vetoes local/private addresses, so no request
-can target the machine's own network.
-
-As of the P3 "freshness & source confidence" step (plan item 10), every
-web result carries its provenance so the model can date its claims
-instead of presenting fetched text as timeless truth:
-
-- `web_fetch` results begin with `Source:` (the post-redirect final
-  URL), `Retrieved:` (local wall-clock, minute precision) and
-  `Last-Modified:` (when the server volunteers it) lines before the
-  page text.
-- `web_search` states the retrieval time in its header — snippets are
-  often the only thing read, and they age (versions, prices, news).
-- The tool descriptions instruct the model to cite the source URL and
-  retrieval date in its answers and to prefer official project domains
-  (docs, release notes, GitHub) for version/release questions.
-
-Verified live (`web_fetch https://example.com`):
-
-```
-Source: https://example.com/
-Retrieved: 2026-11-16 22:15
-Last-Modified: Mon, 16 Nov 2026 00:30:20 GMT
-```
-
-Result shapes are assembled by pure formatters with hermetic unit
-tests; the benchmark trail for this and earlier remediation phases
-lives in `benchmark.md`.
+There are no built-in `web_search` / `web_fetch` tools anymore. Web access
+goes through browser-rs MCP tools: `mcp_browser_rs_browser_navigate`,
+`browser_get_visible_text`, `browser_snapshot`, `browser_network_requests`,
+`browser_api_request`, and the one-call `mcp_browser_inspect` for
+open + read + find + screenshot. Results are plain tool outputs; ask the
+model to name the URL it used when accuracy matters.
 
 ## Benchmarks
 
