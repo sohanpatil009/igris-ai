@@ -6,6 +6,12 @@
 /assets/llama-cpp/*
 !/assets/llama-cpp/cpu/
 !/assets/llama-cpp/vulkan/
+# Licensed MCP server binaries ship with the app (see THIRD_PARTY_NOTICES.md)
+!/assets/mcp/
+/assets/mcp/*
+!/assets/mcp/browser-rs.exe
+!/assets/mcp/d3sk-mcp.exe
+!/assets/mcp/sys-mcp.exe
 /.tts-utt
 tts_dump*.raw
 speech.wav
