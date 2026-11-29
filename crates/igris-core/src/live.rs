@@ -496,7 +496,37 @@ pub(crate) fn open_mic() -> Result<MicSession, Box<dyn std::error::Error>> {
         .map(|d| d.name().to_string())
         .unwrap_or_else(|_| "(unknown device)".into());
     println!("  mic        : {device_name}");
-    let config = device.default_input_config()?;
+    let mut config = device.default_input_config()?;
+    /* Some laptop microphone arrays report an F32 default format but deliver
+     * all-zero buffers through WASAPI. MOON_MIC_FORMAT=i16 lets us request a
+     * concrete supported format instead; normal runs keep the default. */
+    if let Ok(want) = std::env::var("MOON_MIC_FORMAT") {
+        let target = match want.trim().to_ascii_lowercase().as_str() {
+            "i16" => Some(cpal::SampleFormat::I16),
+            "i32" => Some(cpal::SampleFormat::I32),
+            "f32" => Some(cpal::SampleFormat::F32),
+            "u16" => Some(cpal::SampleFormat::U16),
+            _ => None,
+        };
+        if let Some(target) = target {
+            if let Ok(list) = device.supported_input_configs() {
+                if let Some(picked) = list
+                    .filter(|c| c.sample_format() == target)
+                    .find_map(|c| {
+                        if c.min_sample_rate() <= 48000 && 48000 <= c.max_sample_rate() {
+                            Some(c.with_sample_rate(48000))
+                        } else if c.min_sample_rate() <= 16000 && 16000 <= c.max_sample_rate() {
+                            Some(c.with_sample_rate(16000))
+                        } else {
+                            None
+                        }
+                    })
+                {
+                    config = picked;
+                }
+            }
+        }
+    }
     let fmt = config.sample_format();
     let rate = config.sample_rate();
     let ring = std::sync::Arc::new(Ring::new());

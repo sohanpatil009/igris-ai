@@ -30,18 +30,18 @@
 //! of the prefill pings.
 
 use std::io::{self, Write};
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use moonshine_rs::audio::decode_audio_file;
 use moonshine_rs::{ModelArch, Transcriber};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
-use crate::hotkey::{maybe_spawn_fake, hotkey_active, HookGuard, CTRL_STATE, FAKE_ACTIVE};
+use crate::hotkey::{CTRL_STATE, FAKE_ACTIVE, HookGuard, hotkey_active, maybe_spawn_fake};
 use crate::live::{
-    install_console, open_mic, rms, spawn_enter_watch, tail_chars, LiveRow, MicSession,
-    ENTER_PRESSED, Ring, STOP,
+    ENTER_PRESSED, LiveRow, MicSession, Ring, STOP, install_console, open_mic, rms,
+    spawn_enter_watch, tail_chars,
 };
 use crate::llm;
 use crate::tts::{self, Speaker};
@@ -63,15 +63,15 @@ struct Asst {
     last_rms: f32,
 
     /* live prefill tracking */
-    partial: String,      /* full text of the in-flight sentence     */
-    pinged: String,       /* text the last prefill ping carried      */
+    partial: String, /* full text of the in-flight sentence     */
+    pinged: String,  /* text the last prefill ping carried      */
     last_ping: Option<Instant>,
-    last_cache_n: u64,    /* prompt tokens served from cache (warm)  */
+    last_cache_n: u64, /* prompt tokens served from cache (warm)  */
 
     committed: usize, /* transcript lines already handled            */
     turns: usize,     /* completed user<->llm exchanges              */
     ever_spoken: bool,
-    tools_on: bool,   /* tool-calling protocol active (Phase 4)      */
+    tools_on: bool, /* tool-calling protocol active (Phase 4)      */
 }
 
 impl Asst {
@@ -302,7 +302,10 @@ fn turn_reply<'k, 'd>(
     mut stop_when: Option<&'k mut (dyn FnMut() -> bool + 'd)>,
     tts: Option<&Speaker>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let text = user_text.trim().trim_matches(|c: char| !c.is_alphanumeric() || c == '.' || c == ',').trim();
+    let text = user_text
+        .trim()
+        .trim_matches(|c: char| !c.is_alphanumeric() || c == '.' || c == ',')
+        .trim();
     let text = if text.is_empty() || text == "(no text)" {
         user_text.trim()
     } else {
@@ -358,7 +361,7 @@ fn turn_reply<'k, 'd>(
                 filler_done = true;
                 /* one short filler per turn, spoken while the tools run */
                 if let Some(sp) = tts {
-                    let _ = sp.speak("executing");
+                    let _ = sp.speak("One moment.");
                 }
             }
             println!("\nexecuting: {}", names.join(", "));
@@ -367,15 +370,12 @@ fn turn_reply<'k, 'd>(
             on_released: &mut on_released,
             on_tool_round: &mut on_tool_round,
         };
-        let end = llm::agent_turn(history, 512, &mut sink)?;
+        /* an exhausted turn already released its own incomplete-task
+         * reply through the sink, so nothing more is spoken here */
+        let _end = llm::agent_turn(history, 512, &mut sink)?;
         println!();
         if cut {
             println!();
-        }
-        if matches!(end, llm::AgentTurnEnd::Exhausted { .. }) {
-            if let Some(sp) = tts {
-                let _ = sp.speak("I could not finish that one.");
-            }
         }
     } else {
         let msgs = history.clone();
@@ -500,13 +500,26 @@ fn transcript_pass(
     }
 }
 
+/// STT sentence boundaries are not user-turn boundaries in push-to-talk:
+/// the whole hold, including later constraints, must reach the agent at once.
+fn hold_utterance<'a>(lines: impl IntoIterator<Item = &'a str>) -> String {
+    lines
+        .into_iter()
+        .map(str::trim)
+        .filter(|text| !text.is_empty() && *text != "(no text)")
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /* ================================================================ */
 /* main command                                                     */
 /* ================================================================ */
 
 pub fn cmd_assist(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let mut file_path: Option<String> = None;
-    let mut model_dir = crate::paths::asset("stt/small-streaming").to_string_lossy().into_owned();
+    let mut model_dir = crate::paths::asset("stt/small-streaming")
+        .to_string_lossy()
+        .into_owned();
     let mut hotkey_mode = false;
     let mut no_tts = false;
     let mut voice: Option<String> = None;
@@ -598,8 +611,11 @@ pub fn cmd_assist(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         None => println!("  input     : microphone (ENTER to finish)"),
         Some(p) => println!("  input     : {p} (streamed in real time)"),
     }
-    println!("  pipeline  : partial STT text is prefilled into the LLM while you");
-    println!("              speak; on sentence end the reply streams live");
+    println!("  pipeline  : partial STT text warms the LLM cache while you speak;");
+    println!("              the complete request is answered when your turn ends");
+    if tools_on {
+        println!("  replies   : tool results are checked before text or speech is released");
+    }
     println!();
     let _ = io::stdout().flush();
 
@@ -609,7 +625,10 @@ pub fn cmd_assist(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let t_load = Instant::now();
     let transcriber = Transcriber::from_files(&model_dir, arch, None)?;
     llm::ensure_server(cpu_only)?;
-    println!("  models    : loaded ({:.0} s)", t_load.elapsed().as_secs_f64());
+    println!(
+        "  models    : loaded ({:.0} s)",
+        t_load.elapsed().as_secs_f64()
+    );
 
     /* ---------- voice: piper speaks the replies sentence-by-sentence.
      * Failure is non-fatal: the assistant degrades to text-only. ---------- */
@@ -706,7 +725,10 @@ pub fn cmd_assist(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         println!("\nHOLD CTRL+SPACE to talk; release and the answer streams. Ctrl+C quits.");
     } else {
         let m = open_mic()?;
-        println!("  mic info  : native {} Hz (lib resamples internally)", m.rate);
+        println!(
+            "  mic info  : native {} Hz (lib resamples internally)",
+            m.rate
+        );
         mic = Some(m);
         spawn_enter_watch();
         println!("\nLISTENING - ask something, pause, hear the answer. ENTER to finish.");
@@ -782,11 +804,9 @@ pub fn cmd_assist(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
          * shows "MIKE OFF". The busy latch keeps the mute running
          * through the drain tail (600 ms) so the STT never hears the
          * assistant's own voice. */
-        let tts_busy = !hotkey_mode
-            && !file_mode
-            && speaker.as_ref().is_some_and(|sp| sp.busy());
-        let mic_gated = tts_busy
-            || tts_busy_latch.is_some_and(|t| t.elapsed() < Duration::from_millis(600));
+        let tts_busy = !hotkey_mode && !file_mode && speaker.as_ref().is_some_and(|sp| sp.busy());
+        let mic_gated =
+            tts_busy || tts_busy_latch.is_some_and(|t| t.elapsed() < Duration::from_millis(600));
 
         /* ---------- hold starts: open the mic, fresh gated stream ----------
          * Level-triggered on purpose: the keys can go down again while a
@@ -832,9 +852,7 @@ pub fn cmd_assist(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                     junk.clear();
                 }
             }
-            if opened
-                && let Some(m) = &mic
-            {
+            if opened && let Some(m) = &mic {
                 match transcriber.create_stream() {
                     Ok(s) => {
                         /* fresh stream -> fresh transcript line numbering */
@@ -869,9 +887,7 @@ pub fn cmd_assist(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         let mut hold_failed = false;
         if let Some(m) = &mic {
             let recording = !hotkey_mode || active;
-            if recording
-                && let Some(s) = &mut stream
-            {
+            if recording && let Some(s) = &mut stream {
                 /* open-mic only: flip the hard capture gate to match the
                  * mute state (disabled => the callback appends nothing
                  * at all, not even junk) */
@@ -968,9 +984,7 @@ pub fn cmd_assist(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         } else {
             last_pass.elapsed() >= Duration::from_millis(250)
         };
-        if want_pass
-            && let Some(s) = &mut stream
-        {
+        if want_pass && let Some(s) = &mut stream {
             match s.poll(true) {
                 Ok(tr) => {
                     asst.analyzed_sec = asst.pushed_sec;
@@ -991,6 +1005,17 @@ pub fn cmd_assist(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             hold_start = None;
             row.clear();
             println!("[ptt] released — capture stopped; answering...");
+            eprintln!(
+                "[ptt] capture-diag: pushed={:.2}s last_rms={:.5} speaking={}",
+                asst.pushed_sec, asst.last_rms, asst.speaking
+            );
+            if asst.pushed_sec > 0.5 && asst.last_rms < 0.0001 {
+                eprintln!(
+                    "[ptt] WARNING: microphone stream delivered silence. Check Windows \
+                     Settings > Privacy > Microphone (desktop apps), the input volume/mute \
+                     for this device, or a hardware mute key."
+                );
+            }
             let _ = io::stdout().flush();
             if let Some(m) = &mic {
                 /* hard boundary: no callback can append from here on */
@@ -1010,18 +1035,12 @@ pub fn cmd_assist(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                     match s.finalize() {
                         Ok(tr) => {
                             asst.analyzed_sec = asst.pushed_sec;
-                            while asst.committed < tr.lines.len() {
-                                /* barge-in: the keys went down again before
-                                 * every pending line was answered */
-                                if key_held() {
-                                    break;
-                                }
-                                let text = tr.lines[asst.committed].text.clone();
-                                asst.committed += 1;
-                                /* answers happen only here, after the
-                                 * release; if the keys are pressed again
-                                 * mid-reply the stream is cut on the next
-                                 * token */
+                            let text =
+                                hold_utterance(tr.lines.iter().map(|line| line.text.as_str()));
+                            /* One hold is one request. Do not execute the
+                             * first sentence before hearing constraints or
+                             * follow-up steps later in the same hold. */
+                            if !key_held() && !text.is_empty() {
                                 if let Err(e) = turn_reply(
                                     &mut asst,
                                     &mut history,
@@ -1148,4 +1167,46 @@ pub fn cmd_assist(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let _ = io::stdout().flush();
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::hold_utterance;
+
+    #[test]
+    fn one_hold_keeps_all_sentences_and_late_constraints_together() {
+        let request = hold_utterance([
+            "Inspect the current workspace.",
+            "Read the README and root Cargo configuration.",
+            "Create a report in the target folder.",
+            "Include the crate names and speech models.",
+            "Do not overwrite any existing file.",
+        ]);
+        assert_eq!(
+            request,
+            "Inspect the current workspace. Read the README and root Cargo configuration. Create a report in the target folder. Include the crate names and speech models. Do not overwrite any existing file."
+        );
+    }
+
+    #[test]
+    fn silent_lines_do_not_create_requests() {
+        assert_eq!(hold_utterance(["", "  ", "(no text)", " (no text) "]), "");
+        assert_eq!(hold_utterance(std::iter::empty::<&str>()), "");
+        assert_eq!(
+            hold_utterance([" ", " Open Notepad. ", "(no text)"]),
+            "Open Notepad."
+        );
+    }
+
+    #[test]
+    fn hold_preserves_order_paths_and_repeated_words() {
+        assert_eq!(
+            hold_utterance([
+                "Read D:\\igris-ai\\Cargo.toml.",
+                "Then read README.md.",
+                "No, no overwrites."
+            ]),
+            "Read D:\\igris-ai\\Cargo.toml. Then read README.md. No, no overwrites."
+        );
+    }
 }
