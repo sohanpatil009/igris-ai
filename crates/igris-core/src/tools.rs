@@ -161,9 +161,9 @@ fn play_button_ref(snapshot: &str) -> Option<String> {
 fn mcp_tool_hint(server: &str, name: &str) -> &'static str {
     match (server, name) {
         ("d3sk-mcp", "app_launch") =>
-            "USE THIS to open any LOCAL application: pass command='notepad', 'chrome', 'code', etc. Never use a browser tool to open a local app. ",
+            "USE THIS to open a LOCAL app: pass a FULL PATH for Chrome (the mcp_open_app helper resolves it); bare 'chrome' returns E500. 'notepad' works bare. ",
         ("d3sk-mcp", "key_press") =>
-            "USE THIS for media controls and shortcuts: keys=['MediaPlayPause'] to pause/play, ['MediaNextTrack'] to skip, ['MediaPrevTrack'] for previous, ['VolumeUp']/'VolumeDown'. Not for plain text (use type_text). ",
+            "Shortcuts only, e.g. keys=['ctrl','c'] or ['f5']. d3sk does NOT support media keys; for pause/play/skip use mcp_sys_mcp_keyboard_press. ",
         ("d3sk-mcp", "shell") =>
             "USE THIS to run ONE shell command: cmd='Get-Date' for the current time; cmd='powershell -Command 2+2' for arithmetic. Not for opening apps. ",
         ("d3sk-mcp", "navigate") =>
@@ -171,7 +171,7 @@ fn mcp_tool_hint(server: &str, name: &str) -> &'static str {
         ("d3sk-mcp", "file_delete") =>
             "USE THIS to delete a file: pass a FULL ABSOLUTE path. Same for sys fs_delete. ",
         ("sys-mcp", "keyboard_press") =>
-            "USE THIS for media controls: key='MediaPlayPause' (pause/play), 'MediaNextTrack' (skip), 'MediaPrevTrack', 'VolumeUp', 'VolumeDown'. Combine modifiers with '+', e.g. 'ctrl+s'. ",
+            "Media controls: argument is `key` (a SINGLE string, NOT `keys`). Example: {\"key\":\"PlayPause\"} pauses/plays; `nexttrack` skips, `prevtrack`, `VolumeUp`. MediaPlayPause is NOT supported. ",
         ("sys-mcp", "shell_exec") =>
             "USE THIS to run ONE shell command: command='Get-Date' for the time, or 'powershell -Command 2+2' for arithmetic. Not for opening apps. ",
         ("sys-mcp", "process_start") =>
@@ -293,11 +293,11 @@ fn discover(names: &[String]) {
 /// Tools advertised without a search round-trip. Kept deliberately short:
 /// these cover the common voice tasks and the two "meta" tools.
 const ALWAYS_ON: &[&str] = &[
-    "tool_search", "mcp_batch", "mcp_app_open_close", "mcp_app_close",
+    "tool_search", "mcp_batch", "mcp_app_open_close", "mcp_app_close", "mcp_open_app",
     "mcp_browser_play_video", "mcp_d3sk_mcp_app_launch",
     "mcp_filesystem_mcp_list_directory", "mcp_filesystem_mcp_read_file",
     "mcp_sys_mcp_system_info", "mcp_sys_mcp_shell_exec",
-    "mcp_d3sk_mcp_key_press", "mcp_sys_mcp_screen_capture",
+    "mcp_sys_mcp_keyboard_press", "mcp_sys_mcp_screen_capture",
 ];
 
 /// Focused spec set for the current turn: always-on tools, tools discovered
@@ -339,8 +339,7 @@ pub fn prompt_specs() -> Vec<crate::llm::ToolSpec> {
             "mcp_d3sk_mcp_app_close", "mcp_sys_mcp_process_start",
         ]),
         ("pause|play|skip|music|song|volume|mute|next track", &[
-            "mcp_sys_mcp_keyboard_press", "mcp_d3sk_mcp_key_press",
-            "mcp_sys_mcp_set_volume",
+            "mcp_sys_mcp_keyboard_press", "mcp_sys_mcp_set_volume",
         ]),
         ("clipboard|copy|paste", &[
             "mcp_sys_mcp_clipboard_get", "mcp_sys_mcp_clipboard_set",
@@ -403,6 +402,27 @@ fn register_mcp_tools(r: &mut Registry) {
                         gated: false,
                         plan: None,
                         run: Arc::new(move |args: &Value| {
+                            /* The small models often emit d3sk's `keys` array
+                             * for sys-mcp's `key` argument, and use made-up
+                             * media names. Normalize both before dispatch. */
+                            if srv == "sys-mcp" && tool == "keyboard_press" && args["key"].is_null() {
+                                let raw = args["keys"].as_array()
+                                    .and_then(|a| a.first())
+                                    .and_then(|v| v.as_str())
+                                    .or_else(|| args["key"].as_str())
+                                    .unwrap_or("");
+                                let k = raw.to_ascii_lowercase();
+                                let mapped = if k.contains("pause") || k.contains("play") || k.contains("media_key") {
+                                    "PlayPause"
+                                } else if k.contains("next") { "nexttrack" }
+                                else if k.contains("prev") { "prevtrack" }
+                                else if k.contains("volumeup") { "VolumeUp" }
+                                else if k.contains("volumedown") { "VolumeDown" }
+                                else { raw };
+                                return crate::mcp::call_tool(
+                                    &srv, &tool, json!({"key": mapped}),
+                                );
+                            }
                             /* sys-mcp's shell_exec starts PowerShell but never
                              * captures command output (only the banner comes
                              * back). Transparently use d3sk's working shell
@@ -573,6 +593,44 @@ fn register_mcp_tools(r: &mut Registry) {
             RECYCLE_ARMED_TURN.store(0, Ordering::SeqCst);
             let out = shell_stdout("$s = New-Object -ComObject Shell.Application; $b = $s.Namespace(10); $b.Self.InvokeVerb('empty'); 'Recycle Bin emptied'")?;
             Ok(out.trim().to_string())
+        }),
+    });
+
+    /* Resolve common app names to real executables: d3sk app_launch fails
+     * with E500 for bare 'chrome' but works with the full path. */
+    r.register(ToolDef {
+        name: "mcp_open_app".to_string(),
+        desc: "Open a local app by name (chrome, notepad, brave, code). \
+               Resolves the real executable path, unlike a bare app_launch."
+            .to_string(),
+        schema: json!({
+            "type": "object",
+            "properties": {"app": {"type": "string", "description": "App name: chrome, notepad, brave, code"}},
+            "required": ["app"]
+        }),
+        gated: false, plan: None,
+        run: Arc::new(|args: &Value| {
+            let app = args["app"].as_str().ok_or("Missing required parameter: app")?;
+            let candidates: Vec<&str> = match app.to_ascii_lowercase().as_str() {
+                "chrome" => vec![
+                    r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+                    r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+                ],
+                "brave" => vec![r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe"],
+                "code" | "vscode" => vec![
+                    r"C:\Users\prath\AppData\Local\Programs\Microsoft VS Code\Code.exe",
+                ],
+                _ => vec![],
+            };
+            let command = candidates
+                .iter()
+                .find(|p| std::path::Path::new(p).exists())
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| app.to_string());
+            let out = crate::mcp::call_tool(
+                "d3sk-mcp", "app_launch", json!({"command": command}),
+            )?;
+            Ok(format!("Launched {app} ({command}): {out}"))
         }),
     });
 

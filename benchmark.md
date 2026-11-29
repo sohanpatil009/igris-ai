@@ -2412,3 +2412,26 @@ test. The tool now uses a safer shell verb, but emptying remains destructive
 by design.
 
 Tests: 377 pass. Not pushed.
+
+
+## Chrome launch and media-key fixes (2026-11-29)
+
+From a real voice session: "Open Chrome" returned d3sk E500, and media
+controls returned E400. Direct probes showed:
+
+- d3sk `app_launch` fails for bare `chrome` (E500) but works with the full
+  path `C:\Program Files\Google\Chrome\Application\chrome.exe`.
+- d3sk `key_press` rejects every media key name (E400).
+- sys-mcp `keyboard_press` supports `PlayPause`, `nexttrack`, `prevtrack`,
+  `VolumeUp` — but rejects `MediaPlayPause` / `MediaNextTrack`.
+- The small models emit `keys` (d3sk shape) instead of sys-mcp's `key`, and
+  invent key names like `media_key`.
+
+Fixes: added `mcp_open_app` (resolves chrome/brave/code/notepad paths),
+routing now points apps to it, media to `mcp_sys_mcp_keyboard_press` with the
+correct key names, and the bridge normalizes `keys`/aliases to `key`.
+d3sk `key_press` is no longer advertised for media tasks.
+
+Verified through the agent: Open Chrome 1.0 s (`mcp_open_app`), Pause music
+1.5 s (`mcp_sys_mcp_keyboard_press`), Skip this song 0.7 s (same tool).
+Full 12-prompt check on both models stayed 12/12. 377 tests pass. Not pushed.
