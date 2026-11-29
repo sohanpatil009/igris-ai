@@ -2262,3 +2262,27 @@ Real bugs found and fixed during chat verification:
    queries now produce real output.
 
 Tests: 377 passed / 0 failed / 1 ignored. These changes are NOT pushed.
+
+
+### Real-argument re-audit of the 26 failures (2026-11-29)
+
+Re-ran every previously failed tool with valid arguments: a D: sandbox folder
+(`D:\igris-ai\audit-sandbox`) with a real file, a subfolder, moved/copied
+files, and a real browser page containing an input and a `<select>`.
+
+- **File tools:** all 21 checks passed — filesystem-mcp read/write/append/
+  prepend/replace/regex-insert/copy-lines/multi-file-replace/create-dir/move;
+  d3sk file_write/copy/move/delete; sys-mcp fs_create_dir/fs_write/fs_read/
+  fs_delete. No bugs.
+- **Browser tools:** 24 of 25 passed with a real page. `browser_fill_form`
+  failed once with a stale ref from `browser_new_page`; re-snapshotting gave
+  a valid ref and it filled the field successfully. Added a short hint to use
+  a ref from the LATEST `browser_snapshot`.
+- The other 24 browser failures were purely placeholder arguments (no page
+  `p1`, no ref/selector, a bogus pointer action, a nonexistent storage path).
+  With real values they all worked, including sessionStorage, localStorage,
+  storage_load, iframe read/hover, select_option, wheel and dialog handling.
+
+So all 26 "failures" were audit-harness artifacts, not MCP bugs. Prompt after
+the extra ref hint: 1,983 tokens (was 1,975). 200 tools registered, 377 tests
+pass. Not pushed.

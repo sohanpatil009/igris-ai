@@ -192,6 +192,10 @@ fn mcp_tool_hint(server: &str, name: &str) -> &'static str {
             "USE THIS to open an exact URL in a browser tab: pass url only. Never invent or guess a URL. ",
         ("browser-rs", "browser_click") | ("browser-rs", "browser_snapshot") =>
             "WORKFLOW: call browser_new_page or browser_navigate (omit `page`) first to get a page id like 'p1'; then browser_snapshot(page='p1') for refs; then browser_click(page='p1', ref/selector). Never pass a URL as `page`. ",
+        ("browser-rs", "browser_fill_form") | ("browser-rs", "browser_highlight")
+        | ("browser-rs", "browser_hover") | ("browser-rs", "browser_pointer")
+        | ("browser-rs", "browser_select_option") | ("browser-rs", "browser_type") =>
+            "Ref must come from the LATEST browser_snapshot (re-snapshot if stale), or pass a CSS selector. ",
         _ => "",
     }
 }
