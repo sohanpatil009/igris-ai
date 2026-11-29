@@ -145,6 +145,12 @@ a live status row with the input meter (bar + RMS), speaking state, raw un-analy
 backlog and the model's measured speed (Nx real-time). When a sentence completes it
 prints the measured latency.
 
+- If the mic opens but no text is ever transcribed, Windows may have the
+  capture endpoint muted even though it looks selected. Run
+  `cargo run --release -p igris-core --example unmute_mics` once — it
+  unmutes every active capture endpoint and sets volume to 100%. On this
+  laptop both endpoints were muted (`mute 1`), which produced all-zero
+  buffers. Re-run `assist --hotkey` afterwards.
 - The microphone is cpal's **default input**. If that is a silent virtual endpoint
   (e.g. "Virtual Mic (Virtual Mic for AudioRelay)") and nothing is transcribed, pick
   the real device by name substring: `$env:MOON_INPUT_DEVICE = "Microphone Array"`
