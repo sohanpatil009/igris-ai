@@ -360,8 +360,8 @@ pub fn system_prompt_with_tools(base: &str, tools_on: bool, user_hint: &str) -> 
 - Open a URL -> mcp_browser_rs_browser_navigate or mcp_d3sk_mcp_navigate with an exact url. Never invent a URL.\n\
 - Play a song/video on YouTube -> mcp_browser_play_video with `query`. It finds the real URL itself. This tool is ONLY for videos, never for generic URLs.\n\
 - Files (list/read/write/search) -> mcp_filesystem_mcp_* tools with an explicit path.\n\
-- Screen/OCR/windows/processes -> mcp_sys_mcp_* tools.\n\
-- If none of the listed tools fits the task, call `tool_search` with 2-4 keywords; it unlocks matching tools for the next round. Do not give up before searching.\n- No memory or reminder tool exists: say so plainly rather than claiming to remember.\n");
+- Screen size / RAM / CPU / screenshot / network -> mcp_sys_mcp_screen_size, system_stats, screen_capture, network_info. NEVER use shell for these.\n- Read text on a web page -> mcp_browser_rs_browser_get_visible_text.\n- Screen/OCR/windows/processes -> mcp_sys_mcp_* tools.\n\
+- If none of the listed tools fits the task, call `tool_search` with 2-4 keywords; it unlocks matching tools for the next round. Do not give up before searching.\n- Recycle bin: mcp_recycle_list to list, mcp_empty_recycle_bin to empty (needs two-step confirm).\n- No memory or reminder tool exists: say so plainly rather than claiming to remember.\n");
     }
     s
 }

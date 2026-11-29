@@ -168,6 +168,8 @@ fn mcp_tool_hint(server: &str, name: &str) -> &'static str {
             "USE THIS to run ONE shell command: cmd='Get-Date' for the current time; cmd='powershell -Command 2+2' for arithmetic. Not for opening apps. ",
         ("d3sk-mcp", "navigate") =>
             "USE THIS to open an exact URL in a browser session: pass url only. ",
+        ("d3sk-mcp", "file_delete") =>
+            "USE THIS to delete a file: pass a FULL ABSOLUTE path. Same for sys fs_delete. ",
         ("sys-mcp", "keyboard_press") =>
             "USE THIS for media controls: key='MediaPlayPause' (pause/play), 'MediaNextTrack' (skip), 'MediaPrevTrack', 'VolumeUp', 'VolumeDown'. Combine modifiers with '+', e.g. 'ctrl+s'. ",
         ("sys-mcp", "shell_exec") =>
@@ -175,7 +177,7 @@ fn mcp_tool_hint(server: &str, name: &str) -> &'static str {
         ("sys-mcp", "process_start") =>
             "USE THIS to start a local program: command='notepad'. ",
         ("sys-mcp", "screen_capture") =>
-            "USE THIS for 'take a screenshot': capture the desktop to an image. Do NOT use screen_read (that is OCR text). ",
+            "MUST use this whenever the user says screenshot / capture the screen. Call it; never claim a screenshot without a successful tool result. Do NOT use screen_read (that is OCR text). ",
         ("sys-mcp", "system_stats") =>
             "USE THIS for RAM/CPU/disk usage questions. ",
         ("sys-mcp", "system_info") =>
@@ -187,7 +189,11 @@ fn mcp_tool_hint(server: &str, name: &str) -> &'static str {
         ("filesystem-mcp", "search_in_files") =>
             "USE THIS to find text/code inside files: pass path and pattern. ",
         ("filesystem-mcp", "read_file") =>
-            "USE THIS to read a text file: pass path. ",
+            "USE THIS to read a text file: pass a FULL ABSOLUTE path. ",
+        ("filesystem-mcp", "insert_before_regex") | ("filesystem-mcp", "insert_after_regex")
+        | ("filesystem-mcp", "replace_in_file") | ("filesystem-mcp", "append_to_file")
+        | ("filesystem-mcp", "prepend_to_file") | ("filesystem-mcp", "write_file") =>
+            "Pass a FULL ABSOLUTE path (never a bare filename) plus the content/pattern. ",
         ("browser-rs", "browser_navigate") | ("browser-rs", "browser_new_page") =>
             "USE THIS to open an exact URL in a browser tab: pass url only. Never invent or guess a URL. ",
         ("browser-rs", "browser_click") | ("browser-rs", "browser_snapshot") =>
@@ -260,11 +266,14 @@ fn close_chrome_blank_tab(window_query: &str) {
 static TOOL_CATALOG: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 static DISCOVERED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static FOCUS: Mutex<String> = Mutex::new(String::new());
+static TURN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+static RECYCLE_ARMED_TURN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Reset per-turn discovery state. Called at the start of every agent turn.
 pub fn begin_turn(user_text: &str) {
     if let Ok(mut f) = FOCUS.lock() { *f = user_text.to_ascii_lowercase(); }
     if let Ok(mut d) = DISCOVERED.lock() { d.clear(); }
+    TURN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
 }
 
 fn remember_tool(name: &str, full_description: &str) {
@@ -311,6 +320,7 @@ pub fn prompt_specs() -> Vec<crate::llm::ToolSpec> {
             "mcp_filesystem_mcp_write_file", "mcp_filesystem_mcp_search_in_files",
             "mcp_filesystem_mcp_create_directory", "mcp_filesystem_mcp_list_allowed_directories",
             "mcp_filesystem_mcp_get_file_info",
+            "mcp_d3sk_mcp_file_delete", "mcp_sys_mcp_fs_delete",
         ]),
         ("screenshot|capture screen|image of screen|screen grab", &[
             "mcp_sys_mcp_screen_capture", "mcp_sys_mcp_screen_capture_region",
@@ -349,6 +359,20 @@ pub fn prompt_specs() -> Vec<crate::llm::ToolSpec> {
         .collect();
     specs.sort_by(|a, b| a.name.cmp(&b.name));
     specs
+}
+
+/// Run a PowerShell command through d3sk's working shell tool and return
+/// just stdout (the MCP result is a JSON {stdout,stderr,exit_code} string).
+fn shell_stdout(cmd: &str) -> Result<String, String> {
+    let raw = crate::mcp::call_tool("d3sk-mcp", "shell", json!({"cmd": cmd}))?;
+    if let Ok(v) = serde_json::from_str::<Value>(&raw) {
+        if v["exit_code"].as_i64().unwrap_or(0) != 0 {
+            let e = v["stderr"].as_str().unwrap_or("shell failed");
+            return Err(e.to_string());
+        }
+        return Ok(v["stdout"].as_str().unwrap_or("").to_string());
+    }
+    Ok(raw)
 }
 
 /// Register tools discovered from the MCP exes in `assets/mcp/`. Skipped in
@@ -503,6 +527,52 @@ fn register_mcp_tools(r: &mut Registry) {
                 out.push(format!("{tool}: {}", truncate_chars(&result.unwrap_or_else(|e| e), 700)));
             }
             Ok(out.join("\n---\n"))
+        }),
+    });
+
+    /* Recycle bin support via the shell: there is no MCP server tool for it.
+     * Empty requires an explicit two-step confirmation. */
+    r.register(ToolDef {
+        name: "mcp_recycle_list".to_string(),
+        desc: "List items currently in the Windows Recycle Bin."
+            .to_string(),
+        schema: json!({"type": "object", "properties": {}}),
+        gated: false, plan: None,
+        run: Arc::new(|_args: &Value| {
+            let out = shell_stdout(
+                "$s = New-Object -ComObject Shell.Application; $b = $s.Namespace(10); $b.Items() | ForEach-Object { $_.Name }"
+            )?;
+            if out.trim().is_empty() { Ok("Recycle Bin is empty.".into()) }
+            else { Ok(format!("Recycle Bin items:\n{}", out.trim())) }
+        }),
+    });
+    r.register(ToolDef {
+        name: "mcp_empty_recycle_bin".to_string(),
+        desc: "Permanently empty the Windows Recycle Bin. FIRST call without \
+               arguments only validates and arms the action (NOT EXECUTED - \
+               CONFIRMATION REQUIRED). Call again in a later turn with \
+               confirm=true to actually delete the items."
+            .to_string(),
+        schema: json!({
+            "type": "object",
+            "properties": {"confirm": {"type": "boolean", "description": "Set true only after the user confirms"}}
+        }),
+        gated: false, plan: None,
+        run: Arc::new(|args: &Value| {
+            use std::sync::atomic::Ordering;
+            let want = args["confirm"].as_bool().unwrap_or(false);
+            if !want {
+                RECYCLE_ARMED_TURN.store(TURN.load(Ordering::SeqCst), Ordering::SeqCst);
+                return Ok("NOT EXECUTED - CONFIRMATION REQUIRED. This will permanently delete every item in the Windows Recycle Bin. Ask the user, then call again with confirm=true.".into());
+            }
+            let armed = RECYCLE_ARMED_TURN.load(Ordering::SeqCst);
+            let now = TURN.load(Ordering::SeqCst);
+            if armed == 0 || armed >= now {
+                return Err("Not armed in an earlier turn: call once without confirm first, then repeat with confirm=true after the user replies.".into());
+            }
+            RECYCLE_ARMED_TURN.store(0, Ordering::SeqCst);
+            let out = shell_stdout("$s = New-Object -ComObject Shell.Application; $b = $s.Namespace(10); $b.Self.InvokeVerb('empty'); 'Recycle Bin emptied'")?;
+            Ok(out.trim().to_string())
         }),
     });
 
