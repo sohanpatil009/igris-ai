@@ -2356,3 +2356,38 @@ allocation failure, set `MOON_GPU_LAYERS=16` (or lower) to keep ~400 MiB more
 VRAM free. 0 keeps the Vulkan build but puts all layers in system RAM.
 
 377 tests pass. Not pushed.
+
+
+## Real `assist --hotkey` watch + microphone fix (2026-11-29)
+
+Drove the actual `assist --hotkey` binary (`cargo run --release ... assist
+--hotkey` equivalent) with synthetic speech from `System.Speech`, pressing
+the fake hotkey and releasing after the WAV, and verified side effects:
+
+| Spoken command | LLM tool call | Real effect verified |
+|---|---|---|
+| "what time is it" | mcp_sys_mcp_shell_exec | tool ran, answer produced |
+| "how much ram am I using" | mcp_sys_mcp_system_info | tool ran, answer produced |
+| "open notepad" | mcp_d3sk_mcp_app_launch | notepad processes 0 -> 1 |
+| "close notepad" | mcp_app_close | notepad processes 1 -> 0 |
+| "play rehbara song on youtube" | mcp_browser_play_video | tool ran, video page played |
+| "take a screenshot" | mcp_sys_mcp_screen_capture | 768x480 JPEG captured |
+
+All six completed one hold / one exchange, 5.7-14.7 s end to end including
+synthetic speech playback. The model really executed the tools; app open/close
+were verified by OS process counts, not just by the assistant's answer.
+
+### Headphone-dependent voice bug
+
+On this laptop the Windows default INPUT device was
+`Virtual Mic (Virtual Mic for AudioRelay)` - a silent virtual endpoint - while
+the real `Microphone Array (Intel Smart Sound Technology for Digital
+Microphones)` was not default. With no headphones the virtual mic captured
+silence, so STT heard nothing. `open_mic()` now prefers a physical
+microphone (name contains "microphone", then any non-virtual/loopback input)
+before falling back to the system default; `MOON_INPUT_DEVICE` still overrides
+by substring. Verified after the fix: the app logs
+`mic : Microphone Array (Intel...)` and `[ptt] mic opened (native 48000 Hz)`.
+Note: output TTS still uses the default output device; no changes there.
+
+Tests: 377 pass. Not pushed.

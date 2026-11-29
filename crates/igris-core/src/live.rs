@@ -463,8 +463,33 @@ pub(crate) fn open_mic() -> Result<MicSession, Box<dyn std::error::Error>> {
             }
         }
     } else {
-        host.default_input_device()
-            .ok_or("microphone error: no default input device found")?
+        /* Windows often makes a silent virtual endpoint (AudioRelay, Steam,
+         * loopback) the default input, so speech is captured from nothing.
+         * Prefer a physical microphone: first a name containing "microphone",
+         * then any non-virtual input, and only then the system default. */
+        let physical: Vec<_> = host
+            .input_devices()?
+            .filter(|d| {
+                let n = d
+                    .description()
+                    .map(|x| x.name().to_ascii_lowercase())
+                    .unwrap_or_default();
+                !["virtual", "audiorelay", "loopback", "steam", "discord"]
+                    .iter()
+                    .any(|k| n.contains(k))
+            })
+            .collect();
+        physical
+            .iter()
+            .find(|d| {
+                d.description()
+                    .map(|x| x.name().to_ascii_lowercase().contains("microphone"))
+                    .unwrap_or(false)
+            })
+            .cloned()
+            .or_else(|| physical.first().cloned())
+            .or_else(|| host.default_input_device())
+            .ok_or("microphone error: no input device found")?
     };
     let device_name = device
         .description()
