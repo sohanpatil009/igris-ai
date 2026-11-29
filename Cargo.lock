@@ -727,6 +727,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "igris-pkg"
+version = "0.1.0"
+dependencies = [
+ "moonshine-rs",
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
 name = "image"
 version = "0.25.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"

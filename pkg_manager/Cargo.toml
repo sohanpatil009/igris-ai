@@ -1,0 +1,10 @@
+[package]
+name = "igris-pkg"
+version = "0.1.0"
+edition = "2021"
+description = "IGRIS provisioning helper: downloads Moonshine STT models"
+
+[dependencies]
+moonshine-rs = "0.2.9"
+serde_json = "1"
+ureq = "3"
