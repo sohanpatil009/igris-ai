@@ -354,10 +354,11 @@ pub fn system_prompt_with_tools(base: &str, tools_on: bool, user_hint: &str) -> 
          * reaches for the one tool whose description looks like "action". */
         s.push_str("\n\n## Tool routing (MCP only)\n\
 - Open a local app (Notepad, Chrome, VS Code) -> mcp_open_app (it resolves full paths; bare chrome fails).\n- Pause/play music -> mcp_sys_mcp_keyboard_press with key=PlayPause.\n- Skip to next song -> key=nexttrack (NOT PlayPause). Previous song -> key=prevtrack.\n- Open an app AND close it in one request -> mcp_app_open_close.\n- Close a running app -> mcp_app_close (d3sk app_close is broken).\n\
-- Pause/play/skip music or volume -> mcp_d3sk_mcp_key_press or mcp_sys_mcp_keyboard_press with MediaPlayPause / MediaNextTrack / VolumeUp. Not a browser tool.\n\
+- Pause/play music -> mcp_sys_mcp_keyboard_press with key=PlayPause.\n\
+- Skip to next song -> key=nexttrack (NOT PlayPause). Previous song -> key=prevtrack.\n\
 - Current time -> mcp_d3sk_mcp_shell (cmd='Get-Date') or mcp_sys_mcp_shell_exec. No clock tool.\n\
 - Simple arithmetic (e.g. 2 plus 2) -> answer directly from knowledge; do NOT call a tool.\n\
-- Open a URL -> mcp_browser_rs_browser_navigate or mcp_d3sk_mcp_navigate with an exact url. Never invent a URL.\n\
+- Open a URL and read/screenshot it -> mcp_browser_inspect (one call).\n- Open a URL only -> mcp_browser_rs_browser_navigate with an exact url. Never invent a URL.\n\
 - Play a song/video on YouTube -> mcp_browser_play_video with `query`. It finds the real URL itself. This tool is ONLY for videos, never for generic URLs.\n\
 - Files (list/read/write/search) -> mcp_filesystem_mcp_* tools with an explicit path.\n\
 - Screen size / RAM / CPU / screenshot / network -> mcp_sys_mcp_screen_size, system_stats, screen_capture, network_info. NEVER use shell for these.\n- Read text on a web page -> mcp_browser_rs_browser_get_visible_text.\n- Screen/OCR/windows/processes -> mcp_sys_mcp_* tools.\n\
@@ -1150,7 +1151,10 @@ pub fn tool_result_block(name: &str, status: &str, output: &str) -> String {
 pub fn tool_results_user_message(outcomes: &[ToolOutcome]) -> String {
     let mut s = String::from("[Tool results]\n");
     for o in outcomes {
-        s.push_str(&tool_result_block(&o.name, &o.status, &o.output));
+        /* A single huge tool result could fill the 10k context and break the
+         * turn with HTTP 400. Cap what goes back into the model history. */
+        let output = crate::tools::truncate_chars(&o.output, 1800);
+        s.push_str(&tool_result_block(&o.name, &o.status, &output));
     }
     s.push_str(
         "Ground the answer in these results: an error is failure, and an armed plan is \

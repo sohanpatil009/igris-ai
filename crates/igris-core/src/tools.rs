@@ -294,6 +294,7 @@ fn discover(names: &[String]) {
 /// these cover the common voice tasks and the two "meta" tools.
 const ALWAYS_ON: &[&str] = &[
     "tool_search", "mcp_batch", "mcp_app_open_close", "mcp_app_close", "mcp_open_app",
+    "mcp_browser_inspect",
     "mcp_browser_play_video", "mcp_d3sk_mcp_app_launch",
     "mcp_filesystem_mcp_list_directory", "mcp_filesystem_mcp_read_file",
     "mcp_sys_mcp_system_info", "mcp_sys_mcp_shell_exec",
@@ -315,6 +316,7 @@ pub fn prompt_specs() -> Vec<crate::llm::ToolSpec> {
             "mcp_browser_rs_browser_navigate", "mcp_browser_rs_browser_new_page",
             "mcp_browser_rs_browser_snapshot", "mcp_browser_rs_browser_click",
             "mcp_browser_rs_browser_get_visible_text", "mcp_browser_rs_browser_read",
+            "mcp_browser_rs_browser_take_screenshot",
         ]),
         ("file|folder|read|write|save|directory|path|pdf|document", &[
             "mcp_filesystem_mcp_write_file", "mcp_filesystem_mcp_search_in_files",
@@ -702,6 +704,54 @@ fn register_mcp_tools(r: &mut Registry) {
                 "sys-mcp", "process_kill", json!({"pid": pid, "confirm": true}),
             )?;
             Ok(format!("Opened and closed {app} (pid {pid}): {killed}"))
+        }),
+    });
+
+    /* One call for the common "open URL + read + screenshot" chain: browser
+     * round-trips dominate latency, so collapse 3-4 rounds into one. */
+    r.register(ToolDef {
+        name: "mcp_browser_inspect".to_string(),
+        desc: "Open an exact URL, read the page text and (optionally) capture \
+               a screenshot in ONE step. Use for 'open X and read/summarize it' \
+               or 'open X and take a page screenshot'. Pass `url`; set \
+               `screenshot` to true when a screenshot is requested. Returns \
+               page id, title/text and the screenshot path."
+            .to_string(),
+        schema: json!({
+            "type": "object",
+            "properties": {
+                "url": {"type": "string", "description": "Exact URL to open"},
+                "screenshot": {"type": "boolean", "description": "Also capture a page screenshot"}
+            },
+            "required": ["url"]
+        }),
+        gated: false, plan: None,
+        run: Arc::new(|args: &Value| {
+            let url = args["url"].as_str().ok_or("Missing required parameter: url")?;
+            let opened = crate::mcp::call_tool(
+                "browser-rs", "browser_new_page", json!({"url": url}),
+            )?;
+            let page = opened.lines().next()
+                .and_then(|l| l.strip_prefix("page ")).map(str::trim)
+                .ok_or_else(|| format!("no page id: {opened}"))?;
+            let text = crate::mcp::call_tool(
+                "browser-rs", "browser_get_visible_text",
+                json!({"page": page, "maxLength": 1600}),
+            )?;
+            let mut out = format!("page {page}\nURL {url}\nTEXT:\n{}\n",
+                                  truncate_chars(&text, 1600));
+            if let Ok(pages) = crate::mcp::call_tool("browser-rs", "browser_pages", json!({})) {
+                out.push_str(&format!("OPEN PAGES: {}\n", truncate_chars(&pages, 300)));
+            }
+            if args["screenshot"].as_bool().unwrap_or(false) {
+                match crate::mcp::call_tool(
+                    "browser-rs", "browser_take_screenshot", json!({"page": page}),
+                ) {
+                    Ok(shot) => out.push_str(&format!("SCREENSHOT: {}\n", truncate_chars(&shot, 200))),
+                    Err(e) => out.push_str(&format!("SCREENSHOT FAILED: {e}\n")),
+                }
+            }
+            Ok(out)
         }),
     });
 
