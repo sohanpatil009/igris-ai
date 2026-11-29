@@ -358,7 +358,7 @@ pub fn system_prompt_with_tools(base: &str, tools_on: bool, user_hint: &str) -> 
 - Skip to next song -> key=nexttrack (NOT PlayPause). Previous song -> key=prevtrack.\n\
 - Current time -> mcp_d3sk_mcp_shell (cmd='Get-Date') or mcp_sys_mcp_shell_exec. No clock tool.\n\
 - Simple arithmetic (e.g. 2 plus 2) -> answer directly from knowledge; do NOT call a tool.\n\
-- Open a URL and read/screenshot it -> mcp_browser_inspect (one call).\n- Open a URL only -> mcp_browser_rs_browser_navigate with an exact url. Never invent a URL.\n\
+- Open a URL and read/screenshot/find text on it -> mcp_browser_inspect (one call, use `find`).\n- Open a URL only -> mcp_browser_rs_browser_navigate with an exact url. Never invent a URL.\n\
 - Play a song/video on YouTube -> mcp_browser_play_video with `query`. It finds the real URL itself. This tool is ONLY for videos, never for generic URLs.\n\
 - Files (list/read/write/search) -> mcp_filesystem_mcp_* tools with an explicit path.\n\
 - Screen size / RAM / CPU / screenshot / network -> mcp_sys_mcp_screen_size, system_stats, screen_capture, network_info. NEVER use shell for these.\n- Read text on a web page -> mcp_browser_rs_browser_get_visible_text.\n- Screen/OCR/windows/processes -> mcp_sys_mcp_* tools.\n\
@@ -2239,9 +2239,12 @@ fn try_start(backend: Backend) -> Result<Option<String>, String> {
         "-fa".into(),
         "on".into(), /* flash attention: ~2x decode speed on this GPU */
         /* KV-shifting chunk reuse: a new request may also reuse interior
-         * cache chunks, not just the leading prefix. */
+         * cache chunks, not just the leading prefix. Under many rapid
+         * requests this can exhaust the 10k KV buffer and llama.cpp then
+         * fails to restore state; MOON_NO_CACHE_REUSE=1 disables it for
+         * stress suites without changing the normal voice path. */
         "--cache-reuse".into(),
-        "1".into(),
+        if std::env::var_os("MOON_NO_CACHE_REUSE").is_some() { "0".into() } else { "1".into() },
         /* Do not pass -np: an explicit slot count disables the unified KV
          * buffer and cache-reuse gets rejected. Default slots (4 here) are
          * picked per request by LCP similarity, which keeps the warm slot
@@ -2590,9 +2593,16 @@ pub fn cmd_chat(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         question
     };
     ensure_server(force_cpu)?;
+    /* Stress suites can cap generation tokens to keep a turn inside a
+     * latency budget; normal voice use keeps the 1024 default. */
+    let max_tokens = std::env::var("MOON_MAX_TOKENS")
+        .ok()
+        .and_then(|v| v.parse::<i64>().ok())
+        .filter(|n| *n > 0)
+        .unwrap_or(1024);
 
     if !prompt.is_empty() {
-        return stream_persona(&prompt, 1024, tools_on, &skill_hint);
+        return stream_persona(&prompt, max_tokens, tools_on, &skill_hint);
     }
 
     println!("Type a prompt (empty line or 'exit' to quit):");
@@ -2607,7 +2617,7 @@ pub fn cmd_chat(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         if q.is_empty() || q.eq_ignore_ascii_case("exit") || q.eq_ignore_ascii_case("quit") {
             break;
         }
-        if let Err(e) = stream_persona(q, 1024, tools_on, q) {
+        if let Err(e) = stream_persona(q, max_tokens, tools_on, q) {
             println!("  error: {e}");
         }
     }

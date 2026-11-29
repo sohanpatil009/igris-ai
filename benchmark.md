@@ -2502,3 +2502,17 @@ Interpretation:
 
 Effective success (completed + correct refusals): roughly 95%; strict 6 s
 compliance: 48%. Not pushed.
+
+
+## Browser tasks with 20 s budget (2026-11-29)
+
+Re-ran the 90 previously non-OK browser tasks with a 20 s budget, 2 workers,
+cache reuse off and 512 generation tokens: **88 OK, 1 OVER, 1 TIMEOUT**.
+
+The two failures were the same prompt: open the Windows 11 Wikipedia page and
+find the text "Example". It sits beyond the helper's 1,600-char text preview,
+so the model looped trying to fetch more text.
+
+Fix: added a `find` argument to `mcp_browser_inspect` that runs server-side
+`browser_find` across the whole page. Re-verified both cases with one tool
+call: 8.6 s and 7.8 s. 377 tests pass. Not pushed.

@@ -721,7 +721,8 @@ fn register_mcp_tools(r: &mut Registry) {
             "type": "object",
             "properties": {
                 "url": {"type": "string", "description": "Exact URL to open"},
-                "screenshot": {"type": "boolean", "description": "Also capture a page screenshot"}
+                "screenshot": {"type": "boolean", "description": "Also capture a page screenshot"},
+                "find": {"type": "string", "description": "Text to find anywhere on the page (server-side search)"}
             },
             "required": ["url"]
         }),
@@ -742,6 +743,16 @@ fn register_mcp_tools(r: &mut Registry) {
                                   truncate_chars(&text, 1600));
             if let Ok(pages) = crate::mcp::call_tool("browser-rs", "browser_pages", json!({})) {
                 out.push_str(&format!("OPEN PAGES: {}\n", truncate_chars(&pages, 300)));
+            }
+            if let Some(needle) = args["find"].as_str().filter(|v| !v.is_empty()) {
+                match crate::mcp::call_tool(
+                    "browser-rs", "browser_find",
+                    json!({"page": page, "query": needle, "ignore_case": true}),
+                ) {
+                    Ok(matches) => out.push_str(&format!("FIND '{needle}': {}\n",
+                                                         truncate_chars(&matches, 500))),
+                    Err(e) => out.push_str(&format!("FIND FAILED: {e}\n")),
+                }
             }
             if args["screenshot"].as_bool().unwrap_or(false) {
                 match crate::mcp::call_tool(
