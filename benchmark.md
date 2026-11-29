@@ -2218,3 +2218,47 @@ the single "Rehbara - YouTube" tab is already playing.
 and at 5 s the playing YouTube tab — no `about:blank` ever appears, so the
 2 s launch delay is irrelevant. The UIA close remains as a cheap safety net
 for any restored blank tabs (it finds none in this configuration).
+
+
+## Tool-context compaction - Anthropic/Cloudflare pattern (2026-11-29)
+
+Research: Anthropic's Tool Search Tool (defer_loading, on-demand expansion,
+85% token reduction, accuracy gains on large tool libraries) and Programmatic
+Tool Calling; Cloudflare's Code Mode (search() + execute(), ~1k tokens fixed,
+99.9% fewer input tokens). Applied the client-side subset to IGRIS:
+
+- All 198 MCP definitions stay in a catalog OUTSIDE the prompt; only ~10
+  always-on tools plus a category slice of ~6 are advertised.
+- Advertised descriptions are short "USE THIS WHEN" lines; full upstream
+  descriptions stay in the catalog for search matching.
+- tool_search(query, limit) scores names+descriptions and injects the top 3-6
+  full specs into the next round; prompt, grammar and accepted-name set are
+  rebuilt every round (tools::begin_turn / tools::prompt_specs).
+- mcp_batch(steps) runs up to 8 tools sequentially and returns only the final
+  outputs, keeping intermediate results out of the model context.
+
+Measured prompt size: ~16,300 -> 1,975 tokens (88% reduction), using
+llama.cpp /tokenize with focus "play rehbara song on youtube". This makes
+16k context viable: LFM3 needs 1,497 MiB VRAM at 16k.
+
+### Full inventory audit (204 MCP tools)
+
+Probed every tool with minimal safe arguments via raw JSON-RPC: 93 OK,
+26 FAIL, 85 skipped as destructive/stateful. All 26 failures came from
+placeholder arguments (no page p1 exists, no ref/selector supplied, a
+directory passed as a file), not bridge bugs.
+
+Real bugs found and fixed during chat verification:
+
+1. mcp_browser_play_video trusted empty selector/url strings, and the model
+   sometimes passed selector:"play", breaking playback. A query now ignores
+   supplied selectors and uses the snapshot Play ref.
+2. LFM3/Qwen picked OCR screen_read for "Take a screenshot" with zeroed
+   region args. Routing groups now advertise only screen_capture for
+   screenshots; verified: mcp_sys_mcp_screen_capture args={}.
+3. sys-mcp shell_exec is broken upstream - direct probe returns only the
+   PowerShell banner, never command output. The bridge now executes it via
+   d3sk's working shell and returns stdout. Verified: time and netstat
+   queries now produce real output.
+
+Tests: 377 passed / 0 failed / 1 ignored. These changes are NOT pushed.

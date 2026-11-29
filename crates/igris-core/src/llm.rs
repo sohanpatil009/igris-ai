@@ -336,7 +336,7 @@ pub fn tools_enabled(no_tools_flag: bool) -> bool {
 pub fn system_prompt_with_tools(base: &str, tools_on: bool, user_hint: &str) -> String {
     let mut s = String::from(base);
     if tools_on {
-        s.push_str(&tools_protocol_block(&tools::registry().specs()));
+        s.push_str(&tools_protocol_block(&tools::prompt_specs()));
         /* Workflow skill is chosen once at seed time from the first user
          * text (or the generic voice skill when there is none yet), so the
          * system message stays a stable KV-cache prefix. */
@@ -361,7 +361,7 @@ pub fn system_prompt_with_tools(base: &str, tools_on: bool, user_hint: &str) -> 
 - Play a song/video on YouTube -> mcp_browser_play_video with `query`. It finds the real URL itself. This tool is ONLY for videos, never for generic URLs.\n\
 - Files (list/read/write/search) -> mcp_filesystem_mcp_* tools with an explicit path.\n\
 - Screen/OCR/windows/processes -> mcp_sys_mcp_* tools.\n\
-- No memory or reminder tool exists: say so plainly rather than claiming to remember.\n");
+- If none of the listed tools fits the task, call `tool_search` with 2-4 keywords; it unlocks matching tools for the next round. Do not give up before searching.\n- No memory or reminder tool exists: say so plainly rather than claiming to remember.\n");
     }
     s
 }
@@ -711,7 +711,7 @@ fn turn_tool_specs(specs: Vec<ToolSpec>, user_text: &str) -> Vec<ToolSpec> {
 fn turn_messages(history: &[Value], user_text: &str) -> Vec<Value> {
     let mut msgs = history.to_vec();
     if local_file_task(user_text) {
-        let all = tools::registry().specs();
+        let all = tools::prompt_specs();
         let full_block = tools_protocol_block(&all);
         let focused_block = tools_protocol_block(&turn_tool_specs(all, user_text));
         for message in msgs.iter_mut().filter(|m| m["role"] == "system") {
@@ -1409,10 +1409,17 @@ pub fn agent_turn(
         .unwrap_or("")
         .to_string();
     state.budget = crate::budget::budget_for(crate::budget::classify(&user_text));
-    let specs = turn_tool_specs(registry.specs(), &user_text);
-    let grammar = crate::toolgrammar::tool_calls_grammar(&specs);
-    let known: std::collections::HashSet<String> = specs.into_iter().map(|s| s.name).collect();
+    crate::tools::begin_turn(&user_text);
+    let mut specs = tools::prompt_specs();
+    let mut grammar = crate::toolgrammar::tool_calls_grammar(&specs);
+    let mut known: std::collections::HashSet<String> =
+        specs.iter().map(|s| s.name.clone()).collect();
     while state.next_round() {
+        /* tool_search may have discovered more tools in the previous round:
+         * refresh the advertised set, grammar and accepted-name set. */
+        specs = tools::prompt_specs();
+        grammar = crate::toolgrammar::tool_calls_grammar(&specs);
+        known = specs.iter().map(|s| s.name.clone()).collect();
         /* delivery-deadline notices (plan P3 item 9): their own user
          * message at round start, so the round's prompt ends with the
          * deadline and the model delivers instead of investigating to

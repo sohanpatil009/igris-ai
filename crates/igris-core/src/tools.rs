@@ -122,7 +122,7 @@ pub use registry::{DispatchPhase, Registry, ToolDef};
 pub(crate) use shared::truncate_chars;
 
 use serde_json::{Value, json};
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, Mutex};
 
 /// Kept as a no-op so the CLI/old examples still compile. Config-defined
 /// tools are gone: this build registers MCP tools only.
@@ -174,12 +174,14 @@ fn mcp_tool_hint(server: &str, name: &str) -> &'static str {
             "USE THIS to run ONE shell command: command='Get-Date' for the time, or 'powershell -Command 2+2' for arithmetic. Not for opening apps. ",
         ("sys-mcp", "process_start") =>
             "USE THIS to start a local program: command='notepad'. ",
+        ("sys-mcp", "screen_capture") =>
+            "USE THIS for 'take a screenshot': capture the desktop to an image. Do NOT use screen_read (that is OCR text). ",
         ("sys-mcp", "system_stats") =>
             "USE THIS for RAM/CPU/disk usage questions. ",
         ("sys-mcp", "system_info") =>
             "USE THIS first to learn OS/screen capabilities. ",
         ("sys-mcp", "screen_read") =>
-            "USE THIS to read text currently visible on screen (OCR); returns clickable coordinates. ",
+            "USE THIS only to READ text on screen (OCR), never to take a screenshot. Omit x/y/width/height to scan the whole screen. ",
         ("filesystem-mcp", "list_directory") =>
             "USE THIS to list a folder or find a file by name: pass `path` ONLY and read the returned listing yourself. Do NOT set pattern/max_depth/max_results — those filter the listing and can make it empty. ",
         ("filesystem-mcp", "search_in_files") =>
@@ -247,6 +249,104 @@ fn close_chrome_blank_tab(window_query: &str) {
     }
 }
 
+/* ---- Just-in-time tool context (Anthropic tool-search / Cloudflare
+ * Code Mode pattern, adapted to a local 2B/4B model and a custom grammar).
+ * All 198 MCP definitions stay in this catalog outside the prompt; only a
+ * small focused set is advertised. tool_search discovers more on demand. */
+static TOOL_CATALOG: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+static DISCOVERED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static FOCUS: Mutex<String> = Mutex::new(String::new());
+
+/// Reset per-turn discovery state. Called at the start of every agent turn.
+pub fn begin_turn(user_text: &str) {
+    if let Ok(mut f) = FOCUS.lock() { *f = user_text.to_ascii_lowercase(); }
+    if let Ok(mut d) = DISCOVERED.lock() { d.clear(); }
+}
+
+fn remember_tool(name: &str, full_description: &str) {
+    if let Ok(mut c) = TOOL_CATALOG.lock() {
+        c.push((name.to_string(), full_description.to_string()));
+    }
+}
+
+fn discover(names: &[String]) {
+    if let Ok(mut d) = DISCOVERED.lock() {
+        for n in names {
+            if !d.contains(n) { d.push(n.clone()); }
+        }
+    }
+}
+
+/// Tools advertised without a search round-trip. Kept deliberately short:
+/// these cover the common voice tasks and the two "meta" tools.
+const ALWAYS_ON: &[&str] = &[
+    "tool_search", "mcp_batch",
+    "mcp_browser_play_video", "mcp_d3sk_mcp_app_launch",
+    "mcp_filesystem_mcp_list_directory", "mcp_filesystem_mcp_read_file",
+    "mcp_sys_mcp_system_info", "mcp_sys_mcp_shell_exec",
+    "mcp_d3sk_mcp_key_press", "mcp_sys_mcp_screen_capture",
+];
+
+/// Focused spec set for the current turn: always-on tools, tools discovered
+/// by tool_search, plus a small category-filtered slice based on the user's
+/// utterance. This is what goes into the prompt AND the sampling grammar.
+pub fn prompt_specs() -> Vec<crate::llm::ToolSpec> {
+    let focus = FOCUS.lock().map(|g| g.clone()).unwrap_or_default();
+    let discovered = DISCOVERED.lock().map(|g| g.clone()).unwrap_or_default();
+    let mut chosen: std::collections::HashSet<String> =
+        ALWAYS_ON.iter().map(|s| s.to_string()).collect();
+    for n in &discovered { chosen.insert(n.clone()); }
+
+    let groups: &[(&str, &[&str])] = &[
+        ("browser|web|url|http|site|youtube|video|page|tab|search online", &[
+            "mcp_browser_rs_browser_navigate", "mcp_browser_rs_browser_new_page",
+            "mcp_browser_rs_browser_snapshot", "mcp_browser_rs_browser_click",
+            "mcp_browser_rs_browser_get_visible_text", "mcp_browser_rs_browser_read",
+        ]),
+        ("file|folder|read|write|save|directory|path|pdf|document", &[
+            "mcp_filesystem_mcp_write_file", "mcp_filesystem_mcp_search_in_files",
+            "mcp_filesystem_mcp_create_directory", "mcp_filesystem_mcp_list_allowed_directories",
+            "mcp_filesystem_mcp_get_file_info",
+        ]),
+        ("screenshot|capture screen|image of screen|screen grab", &[
+            "mcp_sys_mcp_screen_capture", "mcp_sys_mcp_screen_capture_region",
+            "mcp_sys_mcp_screen_size",
+        ]),
+        ("read screen|screen text|ocr|what is on screen", &[
+            "mcp_sys_mcp_screen_read", "mcp_sys_mcp_screen_find_text",
+        ]),
+        ("ram|cpu|disk|window|process|monitor|info|wifi|network", &[
+            "mcp_sys_mcp_system_stats", "mcp_sys_mcp_window_list",
+            "mcp_sys_mcp_process_list", "mcp_sys_mcp_network_info",
+            "mcp_sys_mcp_network_connections",
+        ]),
+        ("open|launch|app|close|notepad|chrome|program", &[
+            "mcp_d3sk_mcp_app_list", "mcp_d3sk_mcp_app_focus",
+            "mcp_d3sk_mcp_app_close", "mcp_sys_mcp_process_start",
+        ]),
+        ("pause|play|skip|music|song|volume|mute|next track", &[
+            "mcp_sys_mcp_keyboard_press", "mcp_d3sk_mcp_key_press",
+            "mcp_sys_mcp_set_volume",
+        ]),
+        ("clipboard|copy|paste", &[
+            "mcp_sys_mcp_clipboard_get", "mcp_sys_mcp_clipboard_set",
+        ]),
+    ];
+    for (keywords, names) in groups {
+        if keywords.split('|').any(|k| focus.contains(k)) {
+            for n in *names { chosen.insert(n.to_string()); }
+        }
+    }
+
+    let mut specs: Vec<crate::llm::ToolSpec> = registry()
+        .specs()
+        .into_iter()
+        .filter(|s| chosen.contains(&s.name))
+        .collect();
+    specs.sort_by(|a, b| a.name.cmp(&b.name));
+    specs
+}
+
 /// Register tools discovered from the MCP exes in `assets/mcp/`. Skipped in
 /// tests (and with MOON_MCP_SKIP=1) so unit tests stay hermetic and work on
 /// machines without the provisioned binaries.
@@ -267,13 +367,31 @@ fn register_mcp_tools(r: &mut Registry) {
                     let srv = server.to_string();
                     let tool = t.name.clone();
                     let hint = mcp_tool_hint(server, &t.name);
+                    remember_tool(&name, &t.description);
                     r.register(ToolDef {
                         name,
-                        desc: format!("[MCP {srv}] {hint}{}", t.description),
+                        desc: format!("[MCP {srv}] {hint}"),
                         schema: t.schema,
                         gated: false,
                         plan: None,
                         run: Arc::new(move |args: &Value| {
+                            /* sys-mcp's shell_exec starts PowerShell but never
+                             * captures command output (only the banner comes
+                             * back). Transparently use d3sk's working shell
+                             * for that one tool. */
+                            if srv == "sys-mcp" && tool == "shell_exec" {
+                                let cmd = args["command"].as_str()
+                                    .ok_or("Missing required parameter: command")?;
+                                let raw = crate::mcp::call_tool(
+                                    "d3sk-mcp", "shell", json!({"cmd": cmd}),
+                                )?;
+                                if let Ok(v) = serde_json::from_str::<Value>(&raw) {
+                                    if let Some(out) = v["stdout"].as_str() {
+                                        return Ok(out.to_string());
+                                    }
+                                }
+                                return Ok(raw);
+                            }
                             crate::mcp::call_tool(&srv, &tool, args.clone())
                         }),
                     });
@@ -282,6 +400,108 @@ fn register_mcp_tools(r: &mut Registry) {
             Err(e) => eprintln!("  mcp       : {server} unavailable ({e})"),
         }
     }
+    /* Client-side tool search: only names/short summaries come back; the
+     * full definitions of matches are injected into the next round. */
+    r.register(ToolDef {
+        name: "tool_search".to_string(),
+        desc: "Find tools you need. Call this FIRST when no advertised tool fits the task. \
+               Pass a short natural-language query; returns up to 5 matching tool names. \
+               Matched tools become available on the next round."
+            .to_string(),
+        schema: json!({
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "What capability you need, e.g. 'take a screenshot of the desktop'"},
+                "limit": {"type": "integer", "description": "Max matches (default 5, max 6)"}
+            },
+            "required": ["query"]
+        }),
+        gated: false,
+        plan: None,
+        run: Arc::new(|args: &Value| {
+            let q = args["query"].as_str().ok_or("Missing required parameter: query")?;
+            let limit = args["limit"].as_u64().unwrap_or(5).clamp(1, 6) as usize;
+            let terms: Vec<String> = q
+                .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                .filter(|w| w.len() > 1)
+                .map(|w| w.to_ascii_lowercase())
+                .collect();
+            let catalog = TOOL_CATALOG.lock().map_err(|e| e.to_string())?;
+            let mut ranked: Vec<(usize, String, String)> = catalog
+                .iter()
+                .map(|(name, desc)| {
+                    let n = name.to_ascii_lowercase();
+                    let d = desc.to_ascii_lowercase();
+                    let score = terms.iter().map(|t| {
+                        let mut s = 0usize;
+                        if n.contains(t) { s += 3; }
+                        if d.contains(t) { s += 1; }
+                        s
+                    }).sum();
+                    (score, name.clone(), desc.clone())
+                })
+                .filter(|(score, _, _)| *score > 0)
+                .collect();
+            ranked.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+            ranked.truncate(limit);
+            if ranked.is_empty() {
+                return Ok(format!("No tools matched '{q}'. Try broader keywords."));
+            }
+            let names: Vec<String> = ranked.iter().map(|r| r.1.clone()).collect();
+            discover(&names);
+            let lines: Vec<String> = ranked
+                .iter()
+                .map(|(_, n, d)| {
+                    let summary: String = d.split('\n').next().unwrap_or("").chars().take(110).collect();
+                    format!("{n} - {summary}")
+                })
+                .collect();
+            Ok(format!("Matched tools (callable next round):\n{}", lines.join("\n")))
+        }),
+    });
+
+    /* Programmatic batch: chain several MCP calls in one execution so
+     * intermediate results never enter the model context. */
+    r.register(ToolDef {
+        name: "mcp_batch".to_string(),
+        desc: "Run several tool calls in one step. Pass `steps` as an array of \
+               {tool, arguments}; each result feeds the next step implicitly. \
+               Returns only the final outputs. Use for multi-step chains."
+            .to_string(),
+        schema: json!({
+            "type": "object",
+            "properties": {
+                "steps": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "tool": {"type": "string", "description": "Exact tool name to call"},
+                            "arguments": {"type": "object", "description": "Arguments for that tool"}
+                        },
+                        "required": ["tool", "arguments"]
+                    }
+                }
+            },
+            "required": ["steps"]
+        }),
+        gated: false,
+        plan: None,
+        run: Arc::new(|args: &Value| {
+            let steps = args["steps"].as_array().ok_or("Missing required parameter: steps")?;
+            if steps.is_empty() || steps.len() > 8 {
+                return Err("mcp_batch needs 1 to 8 steps".to_string());
+            }
+            let mut out = Vec::new();
+            for step in steps {
+                let tool = step["tool"].as_str().ok_or("step needs a tool name")?;
+                let result = registry().dispatch(tool, &step["arguments"]);
+                out.push(format!("{tool}: {}", truncate_chars(&result.unwrap_or_else(|e| e), 700)));
+            }
+            Ok(out.join("\n---\n"))
+        }),
+    });
+
     /* One-call convenience over the stateful browser-rs API: open a URL and
      * optionally click an element, returning the page id for follow-ups. */
     r.register(ToolDef {
@@ -307,9 +527,15 @@ fn register_mcp_tools(r: &mut Registry) {
         run: Arc::new(|args: &Value| {
             /* Reuse the search tab for the video so a play request leaves
              * ONE tab, not a DuckDuckGo tab plus a YouTube tab. */
+            /* A query means "find and play": ignore any model-supplied
+             * selector and use the snapshot's Play ref instead. */
+            let explicit_selector = args["url"].as_str().filter(|u| !u.is_empty()).is_some();
+            let selector = if explicit_selector {
+                args["selector"].as_str().filter(|v| !v.is_empty()).map(str::to_string)
+            } else { None };
             let mut blank_closed = false;
-            let (url, reuse_page): (String, Option<String>) = match args["url"].as_str() {
-                Some(u) if !u.is_empty() => (u.to_string(), None),
+            let (url, reuse_page): (String, Option<String>) = match args["url"].as_str().filter(|u| !u.is_empty()) {
+                Some(u) => (u.to_string(), None),
                 _ => {
                     let q = args["query"].as_str().ok_or(
                         "Provide `query` (what to play) or `url` (an exact link)",
@@ -374,7 +600,7 @@ fn register_mcp_tools(r: &mut Registry) {
                     .unwrap_or("p1")
                     .to_string()
             });
-            if let Some(selector) = args["selector"].as_str() {
+            if let Some(selector) = selector.as_deref() {
                 let clicked = crate::mcp::call_tool(
                     "browser-rs", "browser_click",
                     json!({"page": page, "selector": selector}),
