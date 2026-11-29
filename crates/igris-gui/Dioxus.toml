@@ -1,0 +1,8 @@
+[application]
+name = "igris-gui"
+
+[desktop.window]
+title = "IGRIS - Shadow Knight"
+width = 900
+height = 640
+resizable = true

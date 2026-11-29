@@ -10,4 +10,4 @@
 #   tauri) finds them too.
 [workspace]
 resolver = "3"
-members = ["crates/igris-core", "crates/igris-cli", "pkg_manager"]
+members = ["crates/igris-core", "crates/igris-cli", "crates/igris-gui", "pkg_manager"]

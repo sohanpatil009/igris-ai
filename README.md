@@ -25,6 +25,17 @@ Asset paths resolve through `igris-core::paths::asset` — CWD-independent
 the CWD → bare `assets/` fallback), so the CLI and any future GUI crate
 find the binaries no matter where they are launched from.
 
+## Desktop GUI (Dioxus)
+
+```powershell
+cargo run --release -p igris-gui
+```
+
+The window shows the IGRIS persona, a chat transcript, a Send button (runs
+`igris-ai chat`), a voice-mode toggle (starts/stops `igris-ai assist --hotkey`),
+and settings for model and microphone device. Requires WebView2 (present on
+modern Windows 11).
+
 ## Build
 
 ```bash

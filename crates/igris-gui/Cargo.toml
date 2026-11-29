@@ -1,0 +1,8 @@
+[package]
+name = "igris-gui"
+version = "0.1.0"
+edition = "2021"
+description = "Dioxus desktop front-end for IGRIS"
+
+[dependencies]
+dioxus = { version = "0.7.2", features = ["desktop"] }

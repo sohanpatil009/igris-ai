@@ -1,0 +1,28 @@
+* { box-sizing: border-box; }
+body { margin: 0; background: #0b0d12; color: #e8ecf3; font-family: "Segoe UI", system-ui, sans-serif; }
+.shell { height: 100vh; display: flex; flex-direction: column; }
+.topbar { display: flex; align-items: baseline; gap: 16px; padding: 14px 22px; border-bottom: 1px solid #202633; background: #10131b; }
+.brand { font-size: 24px; font-weight: 700; letter-spacing: 6px; color: #ff5a5a; }
+.subtitle { color: #8b95a7; font-size: 13px; }
+.status { margin-left: auto; color: #7ee0a8; font-size: 13px; }
+.main { flex: 1; display: flex; min-height: 0; }
+.chat { flex: 1; display: flex; flex-direction: column; padding: 18px; }
+.log { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding-right: 8px; }
+.msg { padding: 12px 14px; border-radius: 10px; max-width: 78%; white-space: pre-wrap; line-height: 1.45; }
+.msg.igris { background: #171d28; border-left: 3px solid #ff5a5a; align-self: flex-start; }
+.msg.you { background: #1d2740; border-left: 3px solid #5a8cff; align-self: flex-end; }
+.who { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: #8b95a7; margin-bottom: 4px; }
+.body { font-size: 14px; }
+.composer { display: flex; gap: 10px; padding-top: 14px; }
+.input { flex: 1; padding: 11px 13px; border-radius: 8px; border: 1px solid #2a3243; background: #121620; color: #e8ecf3; outline: none; }
+.input:focus { border-color: #ff5a5a; }
+button { padding: 11px 18px; border: none; border-radius: 8px; background: #ff5a5a; color: #fff; font-weight: 600; cursor: pointer; }
+button:disabled { opacity: 0.5; cursor: default; }
+.voice { background: #5a8cff; width: 100%; }
+.voice.active { background: #b94b4b; }
+.side { width: 275px; padding: 18px; border-left: 1px solid #202633; background: #0e1118; display: flex; flex-direction: column; gap: 10px; }
+.side h3 { margin: 8px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: 2px; color: #8b95a7; }
+.side label { font-size: 12px; color: #8b95a7; }
+.side select { padding: 10px; border-radius: 8px; background: #121620; color: #e8ecf3; border: 1px solid #2a3243; }
+.hint, .note { font-size: 12px; color: #7b8699; line-height: 1.5; }
+.note { margin-top: auto; }
